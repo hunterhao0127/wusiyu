@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>务思语 macOS 更新</title>
+    <language>zh-CN</language>
+    <item>
+      <title>务思语 1.6.2</title>
+      <sparkle:version>1.6.2</sparkle:version>
+      <sparkle:shortVersionString>1.6.2</sparkle:shortVersionString>
+      <link>https://github.com/hunterhao0127/wusiyu/releases/tag/v1.6.2</link>
+      <sparkle:informationalUpdate/>
+      <description>点词查看本句义，设置中可检查更新。旧版用户请先手动安装此版本。</description>
+    </item>
+  </channel>
+</rss>
