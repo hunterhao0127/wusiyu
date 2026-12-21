@@ -300,6 +300,9 @@ body {
   padding: 4px;
 }
 .settings-panel .field { margin-bottom: 16px; }
+.settings-update-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--text-secondary); font-size: 13px; }
+.settings-update-status { color: var(--text-secondary); font-size: 13px; }
+.settings-update-status:empty { display: none; }
 .settings-panel label {
   display: block;
   font-size: 13px;
@@ -1039,6 +1042,14 @@ body {
     <button class="close-btn" onclick="toggleSettings()">✕</button>
   </h2>
 
+  <div class="field" id="settingsUpdate" hidden>
+    <div class="settings-update-row">
+      <span id="settingsVersion"></span>
+      <button type="button" class="theme-btn" onclick="checkDesktopUpdates(this)">检查更新</button>
+    </div>
+    <div id="settingsUpdateStatus" class="settings-update-status" role="status"></div>
+  </div>
+
   <div class="field">
     <label>API 服务商</label>
     <select id="providerSelect" onchange="setProvider(this.value)" style="width:100%;padding:10px;border-radius:8px;border:2px solid var(--border);background:var(--card-bg);color:var(--text-primary);font-size:14px;margin-bottom:8px;cursor:pointer;">
@@ -1059,6 +1070,7 @@ body {
     </div>
     <label>API Key（按上方服务商填对应 key）</label>
     <input type="password" id="apiKey" placeholder="sk-..." />
+    <div style="margin-top:6px;font-size:13px;color:var(--text-secondary);">点词时会将单词和所在句（长句取局部）发给所选 AI 服务，划句翻译时发送选中文字。</div>
     <div style="margin-top:6px;display:flex;gap:8px;">
       <button class="btn-primary" onclick="saveApiKey()" style="flex:1;">保存</button>
       <button class="btn" onclick="testApiKey()" style="flex:1;justify-content:center;">测试连接</button>
@@ -1185,7 +1197,7 @@ body {
     <span class="loading">翻译中...</span>
   </div>
   <div class="popup-footer" id="popupFooter">
-    <button onclick="popupToggleDetail()" class="btn-detail" id="popupDetailBtn">📖 查看详细释义</button>
+    <button class="btn-detail" id="popupDetailBtn">查看详细释义</button>
     <button onclick="closeWordPopup()">关闭</button>
   </div>
 </div>
@@ -1237,7 +1249,7 @@ let state = {
   fontSize: 18,
   lineHeight: 1.9,
   readerSettings: null,
-  translationMode: 'simple',  // simple / detailed
+  lookup: null,
   currentWord: '',
   pendingTranslate: null, // 当前正在翻译的 promise
   pageStarts: [0],
@@ -1292,6 +1304,24 @@ async function apiPost(url, data) {
 }
 
 // ─── 设置 ──────────────────────────────────────────
+if (window.electronAPI?.version && typeof window.electronAPI.checkForUpdates === 'function') {
+  $('settingsVersion').textContent = `当前版本 v${window.electronAPI.version}`;
+  $('settingsUpdate').hidden = false;
+}
+
+async function checkDesktopUpdates(button) {
+  const status = $('settingsUpdateStatus');
+  button.disabled = true;
+  status.textContent = '正在检查更新…';
+  try {
+    status.textContent = await window.electronAPI.checkForUpdates();
+  } catch {
+    status.textContent = '检查更新失败，请重试';
+  } finally {
+    button.disabled = false;
+  }
+}
+
 function toggleSettings() {
   el.settingsPanel.classList.toggle('open');
   if (el.settingsPanel.classList.contains('open')) {
@@ -1431,8 +1461,9 @@ const sharedModulesPromise = Promise.all([
   import('./assets/shared/ui/review-panel.js'),
   import('./assets/shared/ui/reader-controls.js'),
   import('./assets/shared/ui/annotation-panel.js'),
-]).then(([model, vocabulary, review, reading, readerSettings, annotation, records, backup, storage, reviewPanel, readerControls, annotationPanel]) => ({
-  ...model, ...vocabulary, ...review, ...reading, ...readerSettings, ...annotation, ...records, ...backup, ...storage, ...reviewPanel, ...readerControls, ...annotationPanel
+  import('./assets/shared/ui/word-popup.js'),
+]).then(([model, vocabulary, review, reading, readerSettings, annotation, records, backup, storage, reviewPanel, readerControls, annotationPanel, wordPopup]) => ({
+  ...model, ...vocabulary, ...review, ...reading, ...readerSettings, ...annotation, ...records, ...backup, ...storage, ...reviewPanel, ...readerControls, ...annotationPanel, ...wordPopup
 }));
 
 let sharedCore = null;
@@ -2059,8 +2090,8 @@ function pageNumberForStart(start) {
 function processParagraph(text) {
   // 将单词用 span.word-clickable 包裹
   // 匹配英文单词（包括带连字符的）
-  return text.replace(/\b([a-zA-Z]+(?:['’ʼ-][a-zA-Z]+)*)\b/g,
-    (match) => `<span class="word-clickable" data-word="${match.toLowerCase()}">${match}</span>`
+  return text.replace(/&(?:amp|lt|gt|nbsp);|\b([a-zA-Z]+(?:['’ʼ-][a-zA-Z]+)*)\b/g,
+    (match, word) => !word ? match : `<span class="word-clickable" data-word="${match.toLowerCase()}">${match}</span>`
   );
 }
 
@@ -2249,7 +2280,7 @@ async function syncLegacyHistory() {
 }
 
 // ── 翻译结果渲染 ─────────────────────────────────────
-function renderWordTranslation(text, mode) {
+function renderWordTranslation(text, mode, hasContext) {
   const lines = text.split('\n').map(l => l.trim()).filter(l => l);
   if (lines.length === 0) return escapeHtml(text);
 
@@ -2285,9 +2316,10 @@ function renderWordTranslation(text, mode) {
       continue;
     }
     // 释义（简单模式）
-    if (/^释义:/i.test(line)) {
-      const val = line.replace(/^释义:\s*/i, '').trim();
+    if (/^释义[:：]/.test(line)) {
+      const val = line.replace(/^释义[:：]\s*/, '').trim();
       defHtml += renderDefLineSimple(val);
+      if (hasContext) defHtml += ' <span class="context-tag">本句义</span>';
       continue;
     }
     // ── 详细模式的行 ──
@@ -2376,7 +2408,8 @@ function renderWordTranslation(text, mode) {
     result += `<div class="popup-extra-row">${extraHtml}</div>`;
   }
   if (defHtml) {
-    result += `<div class="popup-def">${defHtml}</div>`;
+    const definition = `<div class="popup-def">${defHtml}</div>`;
+    result = mode === 'simple' ? definition + result : result + definition;
   }
   if (!result) {
     result = escapeHtml(text).replace(/\n/g, '<br>');
@@ -2420,84 +2453,27 @@ function renderDefList(val) {
 document.addEventListener('click', function(e) {
   const wordSpan = e.target.closest('.word-clickable');
   if (wordSpan) {
-    const word = wordSpan.dataset.word || wordSpan.textContent.trim();
-    showWordPopup(word, e);
+    positionPopup(e);
+    sharedCore.showWordPopup(wordSpan, { state, el, translateWord, renderWordTranslation, addWbButtonToPopup, showToast });
     return;
   }
 
   // 点击弹窗外关闭
   if (!el.wordPopup.contains(e.target) &&
-      !el.sentenceBtn.contains(e.target)) {
+      !el.sentenceBtn.contains(e.target) &&
+      !e.target.closest('#annotationSelectionMenu [data-action="translate"]')) {
     closeWordPopup();
   }
 });
 
-async function showWordPopup(word, event) {
-  state.currentWord = word;
-  el.popupWord.textContent = word;
-  el.popupBody.innerHTML = '<span class="loading">翻译中...</span>';
-  el.popupDetailBtn.textContent = '📖 查看详细释义';
-  el.wordPopup.classList.add('show');
-
-  // 定位弹窗
-  positionPopup(event);
-
-  // 加载精简翻译
-  state.translationMode = 'simple';
-  try {
-    const result = await apiPost('/api/translate/word', { word, mode: 'simple' });
-    if (state.currentWord !== word) return; // 已切换到其他单词
-    if (result.success) {
-      el.popupBody.innerHTML = renderWordTranslation(result.translation, 'simple');
-    } else {
-      el.popupBody.innerHTML = '<span style="color:#ef4444;">翻译失败: ' + escapeHtml(result.error) + '</span>';
-    }
-  } catch(e) {
-    el.popupBody.innerHTML = '<span style="color:#ef4444;">网络错误</span>';
-  }
-}
-
-async function popupToggleDetail() {
-  const word = state.currentWord;
-  if (!word) return;
-
-  if (state.translationMode === 'detailed') {
-    // 切回简单模式
-    state.translationMode = 'simple';
-    el.popupDetailBtn.textContent = '📖 查看详细释义';
-    // 重新请求简单翻译
-    el.popupBody.innerHTML = '<span class="loading">加载中...</span>';
-    try {
-      const result = await apiPost('/api/translate/word', { word, mode: 'simple' });
-      if (state.currentWord === word && result.success) {
-        el.popupBody.innerHTML = renderWordTranslation(result.translation, 'simple');
-      }
-    } catch(e) {}
-    return;
-  }
-
-  // 请求详细翻译
-  state.translationMode = 'detailed';
-  el.popupDetailBtn.textContent = '🔄 加载中...';
-  try {
-    const result = await apiPost('/api/translate/word', { word, mode: 'detailed' });
-    if (state.currentWord === word) {
-      if (result.success) {
-        el.popupBody.innerHTML = renderWordTranslation(result.translation, 'detailed');
-        el.popupDetailBtn.textContent = '🔽 收起为精简';
-      } else {
-        el.popupBody.innerHTML = '<span style="color:#ef4444;">' + escapeHtml(result.error) + '</span>';
-        el.popupDetailBtn.textContent = '📖 查看详细释义';
-        state.translationMode = 'simple';
-      }
-    }
-  } catch(e) {
-    el.popupDetailBtn.textContent = '📖 查看详细释义';
-    state.translationMode = 'simple';
-  }
+async function translateWord(word, mode, context) {
+  const result = await apiPost('/api/translate/word', { word, mode, context });
+  if (!result.success) throw new Error(result.error);
+  return result.translation;
 }
 
 function closeWordPopup() {
+  state.lookup = null;
   el.wordPopup.classList.remove('show');
 }
 
@@ -2584,9 +2560,11 @@ async function translateSelection() {
   closeWordPopup();
 
   // 显示翻译弹窗（借用单词弹窗）
+  const lookup = state.lookup = { sentence: text };
   state.currentWord = text.substring(0, 20) + '...';
   el.popupWord.textContent = '📝 句子翻译';
   el.popupBody.innerHTML = '<span class="loading">翻译中...</span>';
+  el.popupFooter.querySelector('.wb-popup-btn')?.remove();
   el.popupFooter.style.display = 'none';
   // 句子翻译隐藏详细按钮，但保留它在 DOM 中
   if (el.popupDetailBtn) el.popupDetailBtn.style.display = 'none';
@@ -2603,18 +2581,15 @@ async function translateSelection() {
 
   try {
     const result = await apiPost('/api/translate/sentence', { sentence: text });
-    if (result.success) {
-      el.popupBody.innerHTML = escapeHtml(result.translation).replace(/\n/g, '<br>');
-      // 恢复 footer 显示，保留原有的详细和关闭按钮
-      if (el.popupDetailBtn) el.popupDetailBtn.style.display = '';
-    } else {
-      el.popupBody.innerHTML = '<span style="color:#ef4444;">翻译失败: ' + escapeHtml(result.error) + '</span>';
-    }
+    if (!result.success) throw new Error(result.error);
+    const content = result.translation;
+    if (state.lookup !== lookup) return;
+    el.popupBody.innerHTML = escapeHtml(content).replace(/\n/g, '<br>');
+    addWbButtonToPopup(text, detectType(text));
   } catch(e) {
-    el.popupBody.innerHTML = '<span style="color:#ef4444;">网络错误</span>';
+    if (state.lookup === lookup) el.popupBody.textContent = '翻译失败: ' + e.message;
   } finally {
-    el.popupFooter.style.display = 'flex';
-    if (el.popupDetailBtn) el.popupDetailBtn.style.display = '';
+    if (state.lookup === lookup) el.popupFooter.style.display = 'flex';
   }
 }
 
@@ -2810,7 +2785,7 @@ function addCurrentWordToBook() {
     type: 'word',
     translation: trans,
     source: source,
-    sentence: state._currentSentence || ''
+    sentence: state.lookup?.sentence || ''
   });
 }
 
@@ -2952,7 +2927,7 @@ processParagraph = function(text) {
 
 
 // ─── 翻译弹窗加「加入单词本」按钮 ─────────────────
-function addWbButtonToPopup(text, type) {
+function addWbButtonToPopup(text, type, sentence = text) {
   const existing = isInWordbook(text, type);
   const footer = el.popupFooter;
   footer.querySelectorAll('.wb-popup-btn').forEach(b => b.remove());
@@ -2966,21 +2941,21 @@ function addWbButtonToPopup(text, type) {
       const key = type + ':' + text.toLowerCase().trim();
       await removeFromWordbook(key);
       // 刷新弹窗按钮
-      addWbButtonToPopup(text, type);
+      if (btn.isConnected) addWbButtonToPopup(text, type, sentence);
     };
   } else {
     btn.textContent = '📝 加入单词本';
     btn.onclick = async function() {
       const source = getCurrentBookTitle();
-      const trans = el.popupBody.textContent || '';
+      const trans = state.lookup?.translation || el.popupBody.textContent || '';
       const success = await addToWordbook({
         text: text, type: type,
         translation: trans,
-        source: source, sentence: text
+        source: source, sentence
       });
       if (success) {
         // 刷新弹窗按钮（变为取消标记）
-        addWbButtonToPopup(text, type);
+        if (btn.isConnected) addWbButtonToPopup(text, type, sentence);
       }
     };
   }
@@ -3171,18 +3146,6 @@ async function uploadFiles(files) {
 
   showToast('✅ 务思语已就绪，选择书籍开始阅读', 'success');
 
-  // 猴子补丁：在单词/句子翻译弹窗中加入「加入单词本」按钮
-  const _origShowWP = showWordPopup;
-  showWordPopup = async function(word, event) {
-    await _origShowWP(word, event);
-    addWbButtonToPopup(word, detectType(word));
-  };
-  const _origTransSel = translateSelection;
-  translateSelection = async function() {
-    await _origTransSel();
-    const text = el.sentenceBtn.dataset.text || state.currentWord || '';
-    addWbButtonToPopup(text, detectType(text));
-  };
   // 加载配色偏好
   const wbTheme = state.readerSettings.wordbookTheme;
   localStorage.setItem('wusiyu_wbTheme', wbTheme);

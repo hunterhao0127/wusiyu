@@ -1,6 +1,8 @@
-const { contextBridge } = require('electron');
+const { contextBridge, ipcRenderer } = require('electron');
 
-// 可以在这里暴露安全的 API 给渲染进程
+const versionPrefix = '--wusiyu-version=';
 contextBridge.exposeInMainWorld('electronAPI', {
   platform: process.platform,
+  version: process.argv.find(arg => arg.startsWith(versionPrefix))?.slice(versionPrefix.length) || '',
+  checkForUpdates: () => ipcRenderer.invoke('check-for-updates')
 });

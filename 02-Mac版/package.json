@@ -1,6 +1,6 @@
 {
   "name": "wusiyu",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "务思语 - 英语沉浸阅读器",
   "main": "main.js",
   "author": "wusiyu",
@@ -22,6 +22,7 @@
     },
     "files": [
       "main.js",
+      "preload.js",
       "package.json"
     ],
     "extraResources": [
@@ -30,7 +31,15 @@
         "to": "backend/wusiyu_backend"
       }
     ],
+    "afterPack": "native/after-pack.js",
     "mac": {
+      "extendInfo": {
+        "SUPublicEDKey": "LAKb4uXfAQ0C9px+zmKNDQTtN95eHydqtRj+mf3kSX4=",
+        "SUFeedURL": "https://hunterhao0127.github.io/wusiyu/appcast.xml",
+        "SUEnableAutomaticChecks": true,
+        "SUAutomaticallyUpdate": true,
+        "SUVerifyUpdateBeforeExtraction": true
+      },
       "category": "public.app-category.education",
       "target": [
         { "target": "dmg", "arch": ["arm64"] }

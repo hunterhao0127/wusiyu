@@ -1,4 +1,5 @@
-const { app, BrowserWindow, dialog, net, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { autoUpdater } = require('electron-updater');
 const path = require('path');
 const { spawn, execFileSync } = require('child_process');
 const http = require('http');
@@ -7,8 +8,11 @@ const fs = require('fs');
 let mainWindow = null;
 let flaskProcess = null;
 const SERVER_URL = 'http://127.0.0.1:5980';
-const UPDATE_URL = 'https://hunterhao0127.github.io/wusiyu/version.json';
-const UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
+let updateCheck = null;
+let downloadedVersion = null;
+
+autoUpdater.autoInstallOnAppQuit = false;
+autoUpdater.on('error', err => console.log('检查或安装更新失败:', err.message));
 
 function getBackendCommand() {
   if (app.isPackaged) {
@@ -48,7 +52,10 @@ function startFlask() {
     flaskProcess.stdout.on('data', data => console.log(`[Flask] ${data}`));
     flaskProcess.stderr.on('data', data => console.log(`[Flask] ${data}`));
     flaskProcess.on('error', reject);
-    flaskProcess.on('exit', () => { flaskProcess = null; });
+    const backendProcess = flaskProcess;
+    backendProcess.on('exit', () => {
+      if (flaskProcess === backendProcess) flaskProcess = null;
+    });
 
     let retries = 0;
     const check = () => {
@@ -68,18 +75,17 @@ function startFlask() {
 
 function stopFlask() {
   if (!flaskProcess) return;
-  flaskProcess.kill('SIGTERM');
-  setTimeout(() => { if (flaskProcess) flaskProcess.kill('SIGKILL'); }, 3000);
-}
-
-function isNewerVersion(latest, current) {
-  const a = String(latest).replace(/^v/, '').split('.').map(Number);
-  const b = String(current).replace(/^v/, '').split('.').map(Number);
-  if (a.some(Number.isNaN) || b.some(Number.isNaN)) return false;
-  for (let i = 0; i < Math.max(a.length, b.length); i++) {
-    if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
+  const backend = flaskProcess;
+  try {
+    // PyInstaller 的单文件后端会启动子进程，退出前需要停止整个进程树。
+    execFileSync('taskkill', ['/pid', String(backend.pid), '/t', '/f'], {
+      stdio: 'ignore',
+      windowsHide: true
+    });
+    flaskProcess = null;
+  } catch {
+    backend.kill();
   }
-  return false;
 }
 
 function safeDownloadUrl(value) {
@@ -90,36 +96,52 @@ function safeDownloadUrl(value) {
   } catch(e) { return ''; }
 }
 
-async function checkForUpdates() {
-  const stateFile = path.join(app.getPath('userData'), 'update-check.json');
-  try {
-    const previous = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    if (Date.now() - Number(previous.checkedAt || 0) < UPDATE_INTERVAL_MS) return;
-  } catch(e) {}
+async function downloadAndOfferUpdate() {
+  if (!downloadedVersion) {
+    const result = await autoUpdater.checkForUpdates();
+    if (!result?.downloadPromise) return '当前已是最新版本。';
+    await result.downloadPromise;
+    downloadedVersion = result.updateInfo.version;
+  }
 
-  try {
-    fs.mkdirSync(path.dirname(stateFile), { recursive: true });
-    fs.writeFileSync(stateFile, JSON.stringify({ checkedAt: Date.now() }));
-    const response = await net.fetch(UPDATE_URL, { cache: 'no-store' });
-    if (!response.ok) return;
-    const release = await response.json();
-    const downloadUrl = safeDownloadUrl(release.downloads && release.downloads.windows);
-    if (!downloadUrl || !isNewerVersion(release.version, app.getVersion())) return;
-
+  if (mainWindow && !mainWindow.isDestroyed()) {
     const result = await dialog.showMessageBox(mainWindow, {
       type: 'info',
-      title: '发现务思语新版本',
-      message: `发现新版本 v${String(release.version).replace(/^v/, '')}`,
-      detail: Array.isArray(release.notes) ? release.notes.join('\n') : String(release.notes || '建议更新到最新版本。'),
-      buttons: ['立即下载', '稍后再说'],
+      title: '务思语更新已就绪',
+      message: `新版本 v${downloadedVersion} 已下载完成。`,
+      buttons: ['重启并安装', '稍后再说'],
       defaultId: 0,
       cancelId: 1
     });
-    if (result.response === 0) await shell.openExternal(downloadUrl);
-  } catch(e) {
-    console.log('检查更新失败:', e.message);
+    if (result.response === 0) {
+      autoUpdater.quitAndInstall();
+      return '正在重启并安装更新。';
+    }
   }
+  return '更新已下载，可稍后安装。';
 }
+
+function checkForUpdates() {
+  if (!app.isPackaged) return Promise.resolve('安装版支持自动更新。');
+  if (!updateCheck) {
+    updateCheck = downloadAndOfferUpdate().catch(err => {
+      console.log('检查更新失败:', err.message);
+      return '更新失败，请稍后重试。';
+    }).finally(() => { updateCheck = null; });
+  }
+  return updateCheck;
+}
+
+ipcMain.handle('check-for-updates', event => {
+  const contents = mainWindow?.webContents;
+  const frame = event.senderFrame;
+  if (!contents || event.sender !== contents || !frame ||
+      frame !== contents.mainFrame || !frame.url ||
+      new URL(frame.url).origin !== SERVER_URL) {
+    return '当前页面无法检查更新。';
+  }
+  return checkForUpdates();
+});
 
 app.setAppUserModelId('com.wusiyu.reader');
 const gotLock = app.requestSingleInstanceLock();
@@ -145,14 +167,18 @@ function createWindow() {
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
-      contextIsolation: true
+      contextIsolation: true,
+      additionalArguments: [`--wusiyu-version=${app.getVersion()}`]
     },
     show: false,
     backgroundColor: '#fafaf9'
   });
 
   mainWindow.loadURL(SERVER_URL);
-  mainWindow.once('ready-to-show', () => mainWindow.show());
+  mainWindow.once('ready-to-show', () => {
+    mainWindow.show();
+    void checkForUpdates();
+  });
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     const external = safeDownloadUrl(url);
     if (external) shell.openExternal(external);
@@ -165,7 +191,6 @@ async function startApplication() {
   try {
     await startFlask();
     createWindow();
-    void checkForUpdates();
   } catch (err) {
     stopFlask();
     const result = await dialog.showMessageBox({
@@ -182,9 +207,6 @@ async function startApplication() {
   }
 }
 
-app.whenReady().then(startApplication);
-app.on('window-all-closed', () => {
-  stopFlask();
-  app.quit();
-});
+if (gotLock) app.whenReady().then(startApplication);
+app.on('window-all-closed', () => app.quit());
 app.on('before-quit', stopFlask);

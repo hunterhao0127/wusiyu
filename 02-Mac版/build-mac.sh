@@ -3,6 +3,10 @@
 # 在 Mac 终端运行: bash build-mac.sh
 
 set -e
+if [ "$#" -gt 0 ]; then
+  sparkle_dir=$(cd "$1" && pwd)
+fi
+cd "$(dirname "$0")"
 
 echo "📦 务思语 macOS 版构建"
 echo "========================"
@@ -29,8 +33,9 @@ fi
 
 # 4. 编译为 macOS .dmg 安装包
 echo "[4/4] 编译 .dmg 安装包..."
+bash native/prepare-sparkle.sh ${sparkle_dir:+"$sparkle_dir"}
 npx electron-builder --mac
 
 echo ""
 echo "✅ 构建完成！"
-echo "安装包在: dist/务思语-1.6.1-arm64.dmg"
+echo "安装包在: dist/务思语-1.6.2-arm64.dmg"

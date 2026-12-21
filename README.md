@@ -6,11 +6,11 @@
 
 [![🚀 在线体验网页版（点击直达）](https://img.shields.io/badge/%F0%9F%9A%80_%E5%9C%A8%E7%BA%BF%E4%BD%93%E9%AA%8C_%E7%BD%91%E9%A1%B5%E7%89%88-%E7%82%B9%E5%87%BB%E7%9B%B4%E8%BE%BE-2ea44f?style=for-the-badge)](https://hunterhao0127.github.io/wusiyu/)
 
-![version](https://img.shields.io/badge/version-1.6.1-blue)
+![version](https://img.shields.io/badge/version-1.6.2-blue)
 ![platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Web-green)
 ![license](https://img.shields.io/badge/license-MIT-orange)
 
-> 当前更新进度：macOS 与网页版为 v1.6.1；Windows 安装包由同一桌面后端通过自动构建生成，仍需 Windows 真机完成安装与升级验证后再正式发布。
+> v1.6.2 支持按当前句子查词。已安装旧版的桌面用户，请先手动更新一次，再使用应用内更新。
 
 ---
 
@@ -20,6 +20,7 @@
 |---------|------|------|
 | 网页版 | [在线打开](https://hunterhao0127.github.io/wusiyu/) | 不想安装，直接体验 |
 | macOS 版 | [Releases 下载页](https://github.com/hunterhao0127/wusiyu/releases) | 想安装为 Mac 原生窗口应用 |
+| Windows 版 | [下载 x64 安装包](https://github.com/hunterhao0127/wusiyu/releases/latest) | Windows 电脑 |
 | 源码包 | [Download ZIP](https://github.com/hunterhao0127/wusiyu/archive/refs/heads/main.zip) | 想自己构建或二次开发 |
 
 macOS 源码构建：
@@ -29,7 +30,7 @@ cd 02-Mac版
 bash build-mac.sh
 ```
 
-构建完成后，安装包在 `dist/务思语-1.6.1-arm64.dmg`。仓库不提交 `.dmg`、书籍、API Key、单词本和阅读历史；这些都只保存在用户本机。
+构建完成后，安装包在 `dist/务思语-1.6.2-arm64.dmg`。仓库不提交 `.dmg`、书籍、API Key、单词本和阅读历史；这些都只保存在用户本机。
 
 开发和多端跟进文档：
 
@@ -45,7 +46,7 @@ bash build-mac.sh
 - 手机 / 平板 / 电脑浏览器直接访问，**无需安装任何 App**
 - 支持 TXT · EPUB · PDF · DOCX · HTML 导入
 - 🔒 **隐私保障**：你的书籍、API Key、单词本、背单词记录**只存在你自己的浏览器里**（IndexedDB / localStorage），
-  - 不上传任何服务器，GitHub 只托管网页程序本身
+  - GitHub 只托管网页程序。点词时会将单词及所在句（长句取局部）发给所选 AI 服务，划句翻译时发送选中文字。
   - API Key 由你的浏览器**直接发送给你选择的 AI 厂商**（DeepSeek / 千问 / OpenAI / Gemini / Claude / Kimi / 智谱 / 自定义），任何人（包括站长）都看不到
   - 换浏览器或清除浏览器数据后需重新导入（纯前端设计，无账号体系）
 
@@ -59,7 +60,7 @@ bash build-mac.sh
 - 章节识别、页码/段落跳转、阅读历史自动保存
 
 ### 🖱️ 沉浸式查词
-- **点击任意单词** → 弹出精简翻译（音标 + 词性 + 中文释义）
+- **点击任意单词** → 优先显示该词在当前句子中的词性和中文释义，兼顾短语搭配。没有上下文时显示常用义。
 - 点「查看详细释义」→ 展开完整解析：英式/美式发音、CEFR 难度、英文释义、本句义高亮、例句、同义词、反义词
 - **选中句子** → 句子翻译 + 结构解析
 - AI 引擎：支持 **8 家 AI 大模型供应商**（DeepSeek / 千问 DashScope / OpenAI / Gemini / Claude / Kimi / 智谱 GLM / 自定义）
@@ -154,7 +155,9 @@ Key 在 **⚙️ 设置** 中配置，保存在本地。
 
 ## 🛠️ 更新机制
 
-v1.6.0 先采用稳妥的“检测新版本 → 提醒用户 → 打开官方 Release 下载”流程，不在后台自动替换程序。学习数据可单独导出备份，且默认不导出 API Key 和书籍原文件。
+「设置」顶部显示当前版本，点「检查更新」可随时检查。网页版会提示刷新。桌面版从 v1.6.2 开始在应用内检查并下载更新。Mac 使用 Sparkle 验证更新包签名，Windows 使用 electron-updater，下载完成后可选择重启安装或稍后处理。
+
+旧版用户请退出程序后覆盖安装，保留原数据目录。建议先在设置中导出学习数据备份，需要书籍原文件时可勾选书籍。备份不含 API Key。Mac 安装包未做 Apple Developer ID 签名和公证，系统可能提示无法验证开发者。Windows 真机升级仍待验证。
 
 ---
 

@@ -18,6 +18,7 @@ const files = [
   'ui/review-panel.js',
   'ui/reader-controls.js',
   'ui/annotation-panel.js',
+  'ui/word-popup.js',
 ];
 const allDestinations = [
   path.join(root, 'web/assets/shared'),

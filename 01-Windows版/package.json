@@ -1,6 +1,6 @@
 {
   "name": "wusiyu",
-  "version": "1.6.1",
+  "version": "1.6.2",
   "description": "务思语 - 英语沉浸阅读器",
   "main": "main.js",
   "author": "wusiyu",
@@ -9,7 +9,7 @@
     "start": "electron .",
     "pack": "electron-builder --dir",
     "build-backend": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/build-windows-backend.ps1",
-    "dist": "electron-builder --win --x64",
+    "dist": "electron-builder --win --x64 --publish never",
     "build-windows": "npm run build-backend && npm run dist"
   },
   "devDependencies": {
@@ -51,6 +51,15 @@
       "installerIcon": "wusiyu_logo.ico",
       "uninstallerIcon": "wusiyu_logo.ico",
       "license": false
+    },
+    "artifactName": "wusiyu-${version}-windows-${arch}.exe",
+    "publish": {
+      "provider": "github",
+      "owner": "hunterhao0127",
+      "repo": "wusiyu"
     }
+  },
+  "dependencies": {
+    "electron-updater": "6.8.12"
   }
 }

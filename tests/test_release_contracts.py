@@ -94,6 +94,27 @@ class BackendContracts(unittest.TestCase):
         self.assertEqual(response.status_code, 413)
         self.assertIn("超过", response.get_json()["error"])
 
+    def test_word_lookup_uses_only_the_supplied_context(self):
+        prompts = []
+        def capture(messages, config):
+            prompts.append(messages[-1]["content"])
+            return {"content": "OK"}
+
+        self.backend.call_ai_api = capture
+        url = "/api/translate/word"
+        for mode in ("simple", "detailed"):
+            for context in ("I sat on the river 【bank】.", "I deposited cash at the 【bank】."):
+                data = {"word": "bank", "mode": mode, "context": context}
+                self.assertEqual(self.client.post(url, json=data).status_code, 200)
+                self.assertIn(context, prompts[-1])
+                if mode == "simple":
+                    self.assertIn("只给出一个", prompts[-1])
+            self.client.post(url, json={"word": "bank", "mode": mode})
+            self.assertNotIn("⬅️ 本句", prompts[-1])
+        for invalid in (42, "x" * 1001):
+            response = self.client.post(url, json={"word": "bank", "context": invalid})
+            self.assertEqual(response.status_code, 400)
+
     def test_invalid_json_does_not_crash_translation_routes(self):
         response = self.client.post(
             "/api/translate/word", data="not-json", content_type="application/json"
@@ -244,12 +265,13 @@ class FrontendContracts(unittest.TestCase):
             self.assertIn("wusiyu_history", legacy_section)
         self.assertIn("function checkForUpdates", WEB_PATH.read_text(encoding="utf-8"))
 
-    def test_all_three_platforms_use_the_release_manifest(self):
+    def test_release_manifest_links_to_desktop_downloads(self):
         release = json.loads((ROOT / "web" / "version.json").read_text(encoding="utf-8"))
-        self.assertEqual(release["downloads"]["mac"], "https://github.com/hunterhao0127/wusiyu/releases/latest")
-        self.assertEqual(release["downloads"]["windows"], "https://github.com/hunterhao0127/wusiyu/releases/latest")
+        version = release["version"]
+        release_url = f"https://github.com/hunterhao0127/wusiyu/releases/download/v{version}"
+        self.assertEqual(release["downloads"]["mac"], f"{release_url}/wusiyu-{version}-mac-arm64.dmg")
+        self.assertEqual(release["downloads"]["windows"], f"{release_url}/wusiyu-{version}-windows-x64.exe")
         self.assertIn("checkForUpdates", (ROOT / "02-Mac版" / "main.js").read_text(encoding="utf-8"))
-        self.assertIn("checkForUpdates", (ROOT / "01-Windows版" / "main.js").read_text(encoding="utf-8"))
 
     def test_web_can_select_original_books_for_zip_backup(self):
         source = WEB_PATH.read_text(encoding="utf-8")
@@ -301,12 +323,23 @@ class FrontendContracts(unittest.TestCase):
         self.assertIn("02-Mac版', 'flask-app', 'app.py", main)
         self.assertIn("'backend', 'wusiyu_backend.exe'", main)
         self.assertIn("WUSIYU_DATA_DIR: app.getPath('userData')", main)
-        self.assertIn("release.downloads && release.downloads.windows", main)
-        self.assertEqual(package["version"], "1.6.1")
         self.assertEqual(package["build"]["extraResources"][0]["from"], "backend/wusiyu_backend.exe")
         self.assertIn("02-Mac版/flask-app/requirements.txt", workflow)
         self.assertIn("build-windows-backend.ps1", workflow)
         self.assertIn("smoke-windows-backend.ps1", workflow)
+
+    def test_windows_auto_updates_use_the_github_release(self):
+        main = WINDOWS_MAIN_PATH.read_text(encoding="utf-8")
+        package = json.loads(WINDOWS_PACKAGE_PATH.read_text(encoding="utf-8"))
+        release = json.loads((ROOT / "web" / "version.json").read_text(encoding="utf-8"))
+
+        self.assertIn("autoUpdater.checkForUpdates()", main)
+        self.assertEqual(package["build"]["publish"], {
+            "provider": "github",
+            "owner": "hunterhao0127",
+            "repo": "wusiyu",
+        })
+        self.assertEqual(package["version"], release["version"])
 
 
 if __name__ == "__main__":

@@ -17,7 +17,12 @@ function loadDesktopMain(relativePath, platform) {
     setAppUserModelId: () => {},
     whenReady: () => ({ then: () => {} })
   };
-  const electron = { app, BrowserWindow: function () {}, dialog: {}, net: {}, shell: {} };
+  const handlers = {};
+  const electron = {
+    app, BrowserWindow: function () {}, dialog: {}, net: {}, shell: {},
+    ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; } }
+  };
+  const autoUpdater = { on: () => {} };
   const childProcess = {
     execFileSync: () => {},
     execSync: () => {},
@@ -30,14 +35,19 @@ function loadDesktopMain(relativePath, platform) {
     process: { ...process, platform },
     setTimeout,
     clearTimeout,
-    require: name => name === 'electron' ? electron : name === 'child_process' ? childProcess : require(name)
+    require: name => {
+      if (name === 'electron') return electron;
+      if (name === 'electron-updater') return { autoUpdater };
+      if (name === 'child_process') return childProcess;
+      return require(name);
+    }
   };
   vm.runInNewContext(
-    source + '\nthis.__test = { isNewerVersion, safeDownloadUrl, getBackendCommand: typeof getBackendCommand === "function" ? getBackendCommand : null };',
+    source + '\nthis.__test = { isNewerVersion: typeof isNewerVersion === "function" ? isNewerVersion : null, setWindow: value => { mainWindow = value; }, safeDownloadUrl, getBackendCommand: typeof getBackendCommand === "function" ? getBackendCommand : null };',
     sandbox,
     { filename: relativePath }
   );
-  return { source, ...sandbox.__test };
+  return { source, handlers, ...sandbox.__test };
 }
 
 for (const [relativePath, platform] of [
@@ -45,9 +55,11 @@ for (const [relativePath, platform] of [
   ['01-Windows版/main.js', 'win32']
 ]) {
   const desktop = loadDesktopMain(relativePath, platform);
-  assert.strictEqual(desktop.isNewerVersion('1.6.1', '1.6.0'), true);
-  assert.strictEqual(desktop.isNewerVersion('1.6.0', '1.6.0'), false);
-  assert.strictEqual(desktop.isNewerVersion('1.5.9', '1.6.0'), false);
+  if (platform === 'darwin') {
+    assert.strictEqual(desktop.isNewerVersion('1.6.1', '1.6.0'), true);
+    assert.strictEqual(desktop.isNewerVersion('1.6.0', '1.6.0'), false);
+    assert.strictEqual(desktop.isNewerVersion('1.5.9', '1.6.0'), false);
+  }
   assert.strictEqual(
     desktop.safeDownloadUrl('https://github.com/hunterhao0127/wusiyu/releases/latest'),
     'https://github.com/hunterhao0127/wusiyu/releases/latest'
@@ -59,7 +71,20 @@ const windows = loadDesktopMain('01-Windows版/main.js', 'win32');
 const devBackend = windows.getBackendCommand();
 assert.strictEqual(devBackend.cmd, 'py');
 assert.ok(devBackend.args.at(-1).endsWith(path.join('02-Mac版', 'flask-app', 'app.py')));
-assert.ok(windows.source.includes("release.downloads && release.downloads.windows"));
 assert.ok(windows.source.includes("'backend', 'wusiyu_backend.exe'"));
 
-console.log('Desktop update and shared backend helpers: OK');
+(async () => {
+  const handleCheck = windows.handlers['check-for-updates'];
+  const frame = { url: 'http://127.0.0.1:5980/' };
+  const sender = { mainFrame: frame };
+  windows.setWindow({ webContents: sender });
+  assert.strictEqual(await handleCheck({ sender, senderFrame: frame }), '安装版支持自动更新。');
+  assert.strictEqual(await handleCheck({ sender: {}, senderFrame: frame }), '当前页面无法检查更新。');
+  assert.strictEqual(await handleCheck({ sender, senderFrame: { ...frame } }), '当前页面无法检查更新。');
+  frame.url = 'https://example.com';
+  assert.strictEqual(await handleCheck({ sender, senderFrame: frame }), '当前页面无法检查更新。');
+  console.log('Desktop update and shared backend helpers: OK');
+})().catch(err => {
+  console.error(err);
+  process.exitCode = 1;
+});

@@ -5,17 +5,17 @@
 退出码: 0=全部通过, 1=有问题（禁止发布）
 
 检查项:
-  1. 版本号一致性: main.js / package.json / install_electron.py / app.py
+  1. 版本号一致性: Windows 和 Mac 的 package.json / web/version.json / app.py
   2. dist 隐私扫描: 禁止 config.json / 用户书籍 / 阅读历史 / 单词本 / 密钥文件
   3. 前端语法: 提取 <script> 用 node --check
   4. 后端语法: py_compile app.py
   5. API Key 泄漏扫描: 全仓库源码 grep sk- 模式
 """
-import os, re, sys, json, subprocess, hashlib
+import os, re, sys, json, subprocess
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WIN = os.path.join(ROOT, '01-Windows版')
-DIST = os.path.join(WIN, 'dist', '务思语-win32-x64')
+DIST = os.path.join(WIN, 'dist', 'win-unpacked')
 
 errors = []
 warnings = []
@@ -31,16 +31,9 @@ def section(title):
 section('1. 版本号一致性')
 versions = {}
 
-mj = open(os.path.join(WIN, 'main.js'), encoding='utf-8').read()
-m = re.search(r"const APP_VERSION = '([\d.]+)'", mj)
-versions['main.js'] = m.group(1) if m else None
-
-pj = json.load(open(os.path.join(WIN, 'package.json'), encoding='utf-8'))
-versions['package.json'] = pj.get('version')
-
-ie = open(os.path.join(WIN, 'install_electron.py'), encoding='utf-8').read()
-m = re.search(r'VERSION = "([\d.]+)"', ie)
-versions['install_electron.py'] = m.group(1) if m else None
+for relative in ('01-Windows版/package.json', '02-Mac版/package.json', 'web/version.json'):
+    with open(os.path.join(ROOT, relative), encoding='utf-8') as manifest:
+        versions[relative] = json.load(manifest).get('version')
 
 ap = open(os.path.join(ROOT, '02-Mac版', 'flask-app', 'app.py'), encoding='utf-8').read()
 m = re.search(r'APP_VERSION = "([\d.]+)"', ap)
@@ -85,10 +78,10 @@ else:
     else:
         ok(f'扫描 {total} 个文件，无用户数据')
 
-    # API key 内容扫描（flask-app 目录下所有小文本）
+    # API key 内容扫描（resources 目录下的文本文件）
     leak = []
-    flask_dir = os.path.join(DIST, 'resources', 'flask-app')
-    for root, dirs, files in os.walk(flask_dir):
+    resources_dir = os.path.join(DIST, 'resources')
+    for root, dirs, files in os.walk(resources_dir):
         for f in files:
             if f.endswith(('.json', '.txt', '.py', '.js', '.html')):
                 p = os.path.join(root, f)

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, net, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, net, shell } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const http = require('http');
@@ -6,6 +6,7 @@ const fs = require('fs');
 
 let mainWindow = null;
 let flaskProcess = null;
+let sparkle = null;
 const SERVER_URL = 'http://127.0.0.1:5980';
 const UPDATE_URL = 'https://hunterhao0127.github.io/wusiyu/version.json';
 const UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -100,21 +101,22 @@ function safeDownloadUrl(value) {
   } catch(e) { return ''; }
 }
 
-async function checkForUpdates() {
+async function checkForUpdates(manual = false) {
   const stateFile = path.join(app.getPath('userData'), 'update-check.json');
   try {
     const previous = JSON.parse(fs.readFileSync(stateFile, 'utf8'));
-    if (Date.now() - Number(previous.checkedAt || 0) < UPDATE_INTERVAL_MS) return;
+    if (!manual && Date.now() - Number(previous.checkedAt || 0) < UPDATE_INTERVAL_MS) return;
   } catch(e) {}
 
   try {
     fs.mkdirSync(path.dirname(stateFile), { recursive: true });
     fs.writeFileSync(stateFile, JSON.stringify({ checkedAt: Date.now() }));
     const response = await net.fetch(UPDATE_URL, { cache: 'no-store' });
-    if (!response.ok) return;
+    if (!response.ok) return '检查更新失败，请稍后再试。';
     const release = await response.json();
     const downloadUrl = safeDownloadUrl(release.downloads && release.downloads.mac);
-    if (!downloadUrl || !isNewerVersion(release.version, app.getVersion())) return;
+    if (!isNewerVersion(release.version, app.getVersion())) return '当前已是最新版本。';
+    if (!downloadUrl || !mainWindow) return '暂时无法提供更新下载。';
 
     const result = await dialog.showMessageBox(mainWindow, {
       type: 'info',
@@ -126,8 +128,10 @@ async function checkForUpdates() {
       cancelId: 1
     });
     if (result.response === 0) await shell.openExternal(downloadUrl);
+    return '发现新版本，请查看下载提示。';
   } catch(e) {
     console.log('检查更新失败:', e.message);
+    return '检查更新失败，请稍后再试。';
   }
 }
 
@@ -139,7 +143,10 @@ function createWindow() {
     icon: path.join(__dirname, 'build', 'icon.icns'),
     webPreferences: {
       nodeIntegration: false,
-      contextIsolation: true
+      contextIsolation: true,
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js'),
+      additionalArguments: [`--wusiyu-version=${app.getVersion()}`]
     },
     show: false,
     backgroundColor: '#fafaf9'
@@ -161,7 +168,27 @@ async function startApplication() {
     await startFlask();
     console.log('创建窗口...');
     createWindow();
-    void checkForUpdates();
+    ipcMain.handle('check-for-updates', async (event) => {
+      const frame = event.senderFrame;
+      if (!mainWindow || event.sender !== mainWindow.webContents ||
+          !frame || frame !== mainWindow.webContents.mainFrame ||
+          new URL(frame.url).origin !== SERVER_URL) {
+        throw new Error('仅本地阅读窗口可以检查更新。');
+      }
+      if (!sparkle) return checkForUpdates(true);
+      return sparkle.check() ? '正在检查更新，请查看系统更新窗口。' : '更新检查已在进行中。';
+    });
+
+    if (app.isPackaged && process.platform === 'darwin') {
+      try {
+        const updater = require(path.join(process.resourcesPath, 'sparkle.node'));
+        updater.start(() => { void checkForUpdates(); });
+        sparkle = updater;
+      } catch (err) {
+        console.warn('无法启动 Sparkle:', err.message);
+      }
+    }
+    if (!sparkle) void checkForUpdates();
   } catch (err) {
     console.error('启动失败:', err);
     stopFlask();

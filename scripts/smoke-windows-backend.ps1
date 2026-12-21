@@ -1,9 +1,11 @@
-param(
+﻿param(
     [Parameter(Mandatory = $true)]
     [string]$BackendPath
 )
 
 $ErrorActionPreference = 'Stop'
+$packagePath = Join-Path $PSScriptRoot '../01-Windows版/package.json'
+$expectedVersion = (Get-Content -LiteralPath $packagePath -Raw -Encoding UTF8 | ConvertFrom-Json).version
 $tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
 $dataDir = Join-Path $tempRoot 'wusiyu-smoke-data'
 $booksDir = Join-Path $dataDir 'books'
@@ -25,7 +27,7 @@ try {
             Start-Sleep -Milliseconds 500
         }
     }
-    if (-not $version.success -or $version.version -ne '1.6.1') {
+    if (-not $version.success -or $version.version -ne $expectedVersion) {
         throw '后端版本接口未就绪或版本不匹配'
     }
 
