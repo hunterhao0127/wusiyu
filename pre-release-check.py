@@ -7,15 +7,17 @@
 检查项:
   1. 版本号一致性: Windows 和 Mac 的 package.json / web/version.json / app.py
   2. dist 隐私扫描: 禁止 config.json / 用户书籍 / 阅读历史 / 单词本 / 密钥文件
-  3. 前端语法: 提取 <script> 用 node --check
-  4. 后端语法: py_compile app.py
-  5. API Key 泄漏扫描: 全仓库源码 grep sk- 模式
+  3. 前端语法: 检查桌面内联脚本和 Web ES modules
+  4. 后端语法: 编译 app.py，检查 Electron 入口和共享 AI 模块
+  5. API Key 泄漏扫描: 检查应用源码中的 sk- 模式
 """
 import os, re, sys, json, subprocess
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WIN = os.path.join(ROOT, '01-Windows版')
 DIST = os.path.join(WIN, 'dist', 'win-unpacked')
+DESKTOP_JS = ('01-Windows版/main.js', '01-Windows版/preload.js',
+              '02-Mac版/main.js', '02-Mac版/preload.js', 'shared/desktop-ai.cjs')
 
 errors = []
 warnings = []
@@ -26,6 +28,18 @@ def ok(msg): print(f'  ✅ {msg}')
 
 def section(title):
     print(f'\n━━━ {title} ━━━')
+
+def check_js(relative, source=None, input_type='commonjs'):
+    args = ['node', '--check']
+    if source is None:
+        args.append(os.path.join(ROOT, relative))
+    else:
+        args.append(f'--input-type={input_type}')
+    result = subprocess.run(args, input=source, encoding='utf-8', capture_output=True)
+    if result.returncode == 0:
+        ok(f'{relative} JS 语法正确')
+    else:
+        err(f'{relative} JS 语法错误')
 
 # ─── 1. 版本号一致性 ─────────────────────────────
 section('1. 版本号一致性')
@@ -99,40 +113,35 @@ else:
 
 # ─── 3. 前端语法 ─────────────────────────────
 section('3. 前端语法检查')
-fe = os.path.join(ROOT, '02-Mac版', 'flask-app', 'static', 'index.html')
-content = open(fe, encoding='utf-8').read()
-scripts = re.findall(r'<script>(.*?)</script>', content, re.S)
-tmp = os.path.join(os.environ.get('TEMP', '.'), '_prerelease_fe.js')
-open(tmp, 'w', encoding='utf-8').write('\n'.join(scripts))
-r = subprocess.run(['node', '--check', tmp], capture_output=True, text=True)
-if r.returncode == 0:
-    ok(f'index.html JS 语法正确 ({sum(len(s) for s in scripts)} 字符)')
-else:
-    err('前端 JS 语法错误: ' + r.stderr[:200])
+fe = '02-Mac版/flask-app/static/index.html'
+with open(os.path.join(ROOT, fe), encoding='utf-8') as html:
+    scripts = re.findall(r'<script>(.*?)</script>', html.read(), re.S)
+check_js(fe, '\n'.join(scripts))
+
+for name in sorted(os.listdir(os.path.join(ROOT, 'web'))):
+    if name.endswith('.js'):
+        relative = f'web/{name}'
+        with open(os.path.join(ROOT, relative), encoding='utf-8') as script:
+            check_js(relative, script.read(), input_type='module')
 
 # ─── 4. 后端语法 ─────────────────────────────
 section('4. 后端语法检查')
-r = subprocess.run([sys.executable, '-m', 'py_compile',
-                    os.path.join(ROOT, '02-Mac版', 'flask-app', 'app.py')],
-                   capture_output=True, text=True)
-if r.returncode == 0:
+try:
+    compile(ap, 'app.py', 'exec')
+except SyntaxError:
+    err('app.py 语法错误')
+else:
     ok('app.py 编译通过')
-else:
-    err('app.py 语法错误: ' + r.stderr[:200])
 
-r = subprocess.run(['node', '--check', os.path.join(WIN, 'main.js')],
-                   capture_output=True, text=True, cwd=WIN)
-if r.returncode == 0:
-    ok('main.js 语法正确')
-else:
-    err('main.js 语法错误: ' + r.stderr[:200])
+for relative in DESKTOP_JS:
+    check_js(relative)
 
 # ─── 5. 全仓库源码 Key 泄漏扫描 ─────────────────────
 section('5. 源码 Key/token 扫描')
-SCAN_DIRS = ['02-Mac版/flask-app/static', '02-Mac版/flask-app/app.py',
-             '03-Android版/www', 'web', '01-Windows版/main.js']
+SCAN_PATHS = ('02-Mac版/flask-app/static', '02-Mac版/flask-app/app.py',
+              '03-Android版/www', 'web', *DESKTOP_JS)
 leak = []
-for item in SCAN_DIRS:
+for item in SCAN_PATHS:
     full = os.path.join(ROOT, item)
     paths = []
     if os.path.isfile(full):
@@ -145,13 +154,13 @@ for item in SCAN_DIRS:
         try:
             c = open(p, encoding='utf-8', errors='ignore').read()
             # sk- 开头的真实 key（排除占位符/文档示例）
-            for mm in re.finditer(r'sk-[a-zA-Z0-9]{28,}', c):
-                leak.append((os.path.relpath(p, ROOT), mm.group(0)[:12] + '...'))
+            if re.search(r'sk-[a-zA-Z0-9]{28,}', c):
+                leak.append(os.path.relpath(p, ROOT))
         except Exception:
             pass
 if leak:
     for l in leak:
-        err(f'源码泄漏 Key: {l[0]} → {l[1]}')
+        err(f'源码含疑似 API Key: {l}')
 else:
     ok('无泄漏')
 

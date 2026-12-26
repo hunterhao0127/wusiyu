@@ -38,6 +38,7 @@ function startFlask() {
       return;
     }
 
+    const backendId = require('node:crypto').randomUUID();
     flaskProcess = spawn(backend.cmd, backend.args, {
       cwd: path.dirname(source),
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -45,6 +46,7 @@ function startFlask() {
       env: {
         ...process.env,
         WUSIYU_ELECTRON: '1',
+        WUSIYU_BACKEND_ID: backendId,
         WUSIYU_DATA_DIR: app.getPath('userData')
       }
     });
@@ -61,6 +63,8 @@ function startFlask() {
     const check = () => {
       retries++;
       http.get(`${SERVER_URL}/api/version`, res => {
+        res.resume();
+        if (res.headers['x-wusiyu-backend'] !== backendId) return reject(new Error('端口 5980 已被其他服务占用'));
         if (res.statusCode === 200) resolve();
         else if (retries < 80) setTimeout(check, 500);
         else reject(new Error('后端启动超时'));
@@ -168,12 +172,14 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
       additionalArguments: [`--wusiyu-version=${app.getVersion()}`]
     },
     show: false,
     backgroundColor: '#fafaf9'
   });
 
+  mainWindow.webContents.on('will-navigate', event => event.preventDefault());
   mainWindow.loadURL(SERVER_URL);
   mainWindow.once('ready-to-show', () => {
     mainWindow.show();
@@ -185,6 +191,12 @@ function createWindow() {
     return { action: 'deny' };
   });
   mainWindow.on('closed', () => { mainWindow = null; });
+}
+
+function initializeDesktop() {
+  const registerDesktopAI = require(app.isPackaged ? './desktop-ai.cjs' : '../shared/desktop-ai.cjs');
+  registerDesktopAI(() => mainWindow, SERVER_URL);
+  return startApplication();
 }
 
 async function startApplication() {
@@ -207,6 +219,6 @@ async function startApplication() {
   }
 }
 
-if (gotLock) app.whenReady().then(startApplication);
+if (gotLock) app.whenReady().then(initializeDesktop);
 app.on('window-all-closed', () => app.quit());
 app.on('before-quit', stopFlask);

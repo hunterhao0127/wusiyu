@@ -14,7 +14,7 @@ const COLOR_NAMES = { yellow: '黄', green: '绿', blue: '蓝', pink: '粉' };
 function escapeHtml(value) {
   const div = document.createElement('div');
   div.textContent = String(value || '');
-  return div.innerHTML;
+  return div.innerHTML.replace(/"/g, '&quot;');
 }
 
 function wrapTextRange(block, start, end, record) {
@@ -130,7 +130,7 @@ export function mountAnnotationPanel({
     const items = records().filter(record => filter === 'all' || record.payload.note);
     list.innerHTML = items.length ? items.map(record => {
       const location = resolveAnnotation(record, getBlocks());
-      return `<article class="annotation-item" data-id="${escapeHtml(record.id)}" data-color="${record.payload.color}"><div class="annotation-quote">${escapeHtml(record.payload.quote)}</div>${record.payload.note ? `<div class="annotation-note">${escapeHtml(record.payload.note)}</div>` : ''}<div class="annotation-meta">${escapeHtml(record.payload.chapterTitle || `第 ${record.payload.blockIndex + 1} 段`)}${location ? (location.moved ? ' · 已重新定位' : '') : ' · 原文位置已变化'}<button class="annotation-edit" data-action="edit" data-id="${escapeHtml(record.id)}">编辑</button></div></article>`;
+      return `<article class="annotation-item" data-id="${escapeHtml(record.id)}" data-color="${escapeHtml(record.payload.color)}"><div class="annotation-quote">${escapeHtml(record.payload.quote)}</div>${record.payload.note ? `<div class="annotation-note">${escapeHtml(record.payload.note)}</div>` : ''}<div class="annotation-meta">${escapeHtml(record.payload.chapterTitle || `第 ${record.payload.blockIndex + 1} 段`)}${location ? (location.moved ? ' · 已重新定位' : '') : ' · 原文位置已变化'}<button class="annotation-edit" data-action="edit" data-id="${escapeHtml(record.id)}">编辑</button></div></article>`;
     }).join('') : '<div class="annotation-empty">这本书还没有批注。<br>在正文中选中一段文字即可开始。</div>';
   }
 

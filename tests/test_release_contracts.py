@@ -84,6 +84,21 @@ class BackendContracts(unittest.TestCase):
             _response, status = self.backend.api_get_book("../books-other/secret.txt")
         self.assertEqual(status, 403)
 
+    def test_desktop_same_name_uploads_do_not_overwrite(self):
+        for index in range(3):
+            response = self.client.post("/api/upload", data={"file": (io.BytesIO(str(index).encode()), "same.txt")})
+            self.assertEqual(response.status_code, 200)
+        books = Path(self.backend.BOOKS_DIR)
+        self.assertEqual(sorted(p.read_text() for p in books.glob("*.txt")), ["0", "1", "2"])
+
+    def test_electron_never_saves_or_returns_credentials_via_flask(self):
+        self.backend.ELECTRON = True
+        self.assertEqual(self.client.get("/api/config").status_code, 403)
+        self.assertEqual(self.client.post("/api/config", json={"api_key": "fixture"}).status_code, 403)
+        self.assertFalse((Path(self.tempdir.name) / "config.json").exists())
+        result = self.client.post("/api/translate/sentence", json={"sentence": "Hello."}).get_json()
+        self.assertIn("Hello.", result["messages"][-1]["content"])
+
     def test_upload_limit_returns_json(self):
         self.backend.app.config["MAX_CONTENT_LENGTH"] = 8
         response = self.client.post(
@@ -245,17 +260,30 @@ class BackendContracts(unittest.TestCase):
         self.assertIn("路径", response.get_json()["error"])
 
 
+def web_source():
+    files = [WEB_PATH, *sorted(WEB_PATH.parent.glob("*.js"))]
+    return "\n".join(path.read_text(encoding="utf-8") for path in files)
+
+
 class FrontendContracts(unittest.TestCase):
+    def test_web_loads_modules_and_warns_about_local_key_storage(self):
+        html = WEB_PATH.read_text(encoding="utf-8")
+        self.assertIn('<script type="module" src="app.js"></script>', html)
+        self.assertIn("明文", html)
+        self.assertIn("localStorage", html)
+        api = (WEB_PATH.parent / "api-settings.js").read_text(encoding="utf-8")
+        self.assertIn("placeholder = '已配置'", api)
+        self.assertNotIn("key.slice(", api)
+
     def test_web_escapes_ai_sentence_and_filename_handlers(self):
-        source = WEB_PATH.read_text(encoding="utf-8")
+        source = web_source()
         self.assertIn("escapeHtml(content).replace(/\\n/g, '<br>')", source)
         self.assertNotIn("innerHTML = content.replace(/\\n/g, '<br>')", source)
         self.assertNotIn('onclick="openBook(\'${b.filename', source)
         self.assertIn('data-filename="${escapeHtml(b.filename)}"', source)
 
     def test_backup_excludes_api_key_and_update_check_exists(self):
-        for path in (WEB_PATH, MAC_HTML_PATH):
-            source = path.read_text(encoding="utf-8")
+        for source in (web_source(), MAC_HTML_PATH.read_text(encoding="utf-8")):
             backup_section = source[source.index("function exportLearningData"):source.index("async function importLearningData")]
             self.assertNotIn("API_KEY_STORAGE", backup_section)
             self.assertNotIn("api_key", backup_section)
@@ -263,7 +291,7 @@ class FrontendContracts(unittest.TestCase):
             legacy_section = source[source.index("function legacyBackupSnapshot"):source.index("async function initSharedData")]
             self.assertIn("wusiyu_wordbook", legacy_section)
             self.assertIn("wusiyu_history", legacy_section)
-        self.assertIn("function checkForUpdates", WEB_PATH.read_text(encoding="utf-8"))
+        self.assertIn("function checkForUpdates", web_source())
 
     def test_release_manifest_links_to_desktop_downloads(self):
         release = json.loads((ROOT / "web" / "version.json").read_text(encoding="utf-8"))
@@ -274,7 +302,7 @@ class FrontendContracts(unittest.TestCase):
         self.assertIn("checkForUpdates", (ROOT / "02-Mac版" / "main.js").read_text(encoding="utf-8"))
 
     def test_web_can_select_original_books_for_zip_backup(self):
-        source = WEB_PATH.read_text(encoding="utf-8")
+        source = web_source()
         self.assertIn('id="includeBooksInBackup"', source)
         self.assertIn('accept="application/json,.json,application/zip,.zip"', source)
         self.assertIn("sourceBlob: file.slice", source)
@@ -290,8 +318,7 @@ class FrontendContracts(unittest.TestCase):
         self.assertIn("fetch('/api/backup/import'", source)
 
     def test_web_and_desktop_mount_one_shared_review_panel(self):
-        for path in (WEB_PATH, MAC_HTML_PATH):
-            source = path.read_text(encoding="utf-8")
+        for source in (web_source(), MAC_HTML_PATH.read_text(encoding="utf-8")):
             self.assertIn("assets/shared/core/learning/review.js", source)
             self.assertIn("assets/shared/ui/review-panel.js", source)
             self.assertIn("sharedCore.mountReviewPanel", source)
@@ -303,8 +330,7 @@ class FrontendContracts(unittest.TestCase):
         self.assertIn("每日新词", shared_ui)
 
     def test_web_and_desktop_share_reader_display_rules(self):
-        for path in (WEB_PATH, MAC_HTML_PATH):
-            source = path.read_text(encoding="utf-8")
+        for source in (web_source(), MAC_HTML_PATH.read_text(encoding="utf-8")):
             self.assertIn("assets/shared/core/reader/settings.js", source)
             self.assertIn("assets/shared/ui/reader-controls.js", source)
             self.assertIn("sharedCore.mountReaderControls", source)

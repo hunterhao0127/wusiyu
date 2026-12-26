@@ -23,6 +23,7 @@
     "files": [
       "main.js",
       "preload.js",
+      { "from": "../shared", "filter": ["desktop-ai.cjs"] },
       "package.json"
     ],
     "extraResources": [

@@ -1,0 +1,6 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /scripts/web-libs
+    schedule:
+      interval: monthly

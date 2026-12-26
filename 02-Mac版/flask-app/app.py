@@ -44,7 +44,7 @@ app.config['MAX_CONTENT_LENGTH'] = MAX_BACKUP_BYTES + 25 * 1024 * 1024
 # 书籍和配置存在用户数据目录；打包后 app bundle 资源目录可能不可写。
 APP_DIR = os.environ.get('WUSIYU_DATA_DIR') or base_path()
 BOOKS_DIR = os.path.join(APP_DIR, 'books')
-CONFIG_FILE = os.path.join(APP_DIR, 'config.json')
+ELECTRON = os.environ.get('WUSIYU_ELECTRON') == '1'
 VERSION_FILE = os.path.join(APP_DIR, '务思语_version.txt')
 HISTORY_FILE = os.path.join(APP_DIR, 'reading_history.json')
 SYNC_RECORDS_FILE = os.path.join(APP_DIR, 'sync_records.json')
@@ -58,23 +58,12 @@ DEFAULT_CONFIG = {
 }
 
 
+# Electron owns the encrypted file. Standalone WebView settings last for this session only.
+session_config = dict(DEFAULT_CONFIG)
+
+
 def load_config():
-    """加载配置"""
-    if os.path.exists(CONFIG_FILE):
-        with open(CONFIG_FILE, 'r', encoding='utf-8') as f:
-            cfg = json.load(f)
-            # 合并默认值
-            for k, v in DEFAULT_CONFIG.items():
-                cfg.setdefault(k, v)
-            return cfg
-    return dict(DEFAULT_CONFIG)
-
-
-def save_config(cfg):
-    """保存配置"""
-    os.makedirs(APP_DIR, exist_ok=True)
-    with open(CONFIG_FILE, 'w', encoding='utf-8') as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    return dict(session_config)
 
 
 def load_reading_history():
@@ -583,6 +572,9 @@ def format_size(size):
 
 def call_ai_api(messages, config):
     """调用 AI API（OpenAI 兼容；Anthropic 走原生 /messages 协议）"""
+    if ELECTRON:
+        return {"messages": messages}
+
     api_key = config.get("api_key", "")
     api_base = config.get("api_base", "https://api.deepseek.com/v1")
     model = config.get("model", "deepseek-chat")
@@ -630,7 +622,7 @@ def call_ai_api(messages, config):
         }
 
     try:
-        resp = requests.post(url, headers=headers, json=payload, timeout=15)
+        resp = requests.post(url, headers=headers, json=payload, timeout=15, allow_redirects=False)
         resp.raise_for_status()
         data = resp.json()
         if is_anthropic:
@@ -646,8 +638,8 @@ def call_ai_api(messages, config):
         return {"error": f"API 返回错误: {e.response.status_code}"}
     except (KeyError, json.JSONDecodeError) as e:
         return {"error": f"解析响应失败: {str(e)}"}
-    except Exception as e:
-        return {"error": f"未知错误: {str(e)}"}
+    except Exception:
+        return {"error": "调用 AI 服务失败，请检查配置"}
 
 
 def translate_word(word, mode="simple", config=None, context=""):
@@ -742,35 +734,31 @@ def file_too_large(_error):
 @app.route('/api/config', methods=['GET', 'POST'])
 def handle_config():
     """获取或保存配置"""
-    if request.method == 'GET':
-        cfg = load_config()
-        # 不返回完整 API key
-        key = cfg.get("api_key", "")
-        cfg["api_key_masked"] = key[:8] + "****" + key[-4:] if len(key) > 12 else ""
-        cfg["api_key"] = ""  # 不暴露完整 key
-        return jsonify({"success": True, "config": cfg})
-
-    data = request.get_json()
-    if not data:
-        return jsonify({"success": False, "error": "无效的请求数据"}), 400
-
+    if ELECTRON:
+        return jsonify({"success": False, "error": "请通过桌面设置管理 API Key"}), 403
+    if request.method == 'POST':
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict) or not data:
+            return jsonify({"success": False, "error": "无效的请求数据"}), 400
+        if changes_destination(data):
+            return jsonify({"success": False, "error": "切换服务商或地址时请重新输入 API Key"}), 400
+        session_config.update({k: data[k] for k in DEFAULT_CONFIG if data.get(k)})
     cfg = load_config()
-    if "api_key" in data and data["api_key"]:
-        cfg["api_key"] = data["api_key"]
-    if "api_base" in data and data["api_base"]:
-        cfg["api_base"] = data["api_base"]
-    if "model" in data and data["model"]:
-        cfg["model"] = data["model"]
-    if "provider" in data and data["provider"]:
-        cfg["provider"] = data["provider"]
-    save_config(cfg)
-    return jsonify({"success": True})
+    cfg["configured"] = bool(cfg.pop("api_key"))
+    return jsonify({"success": True, "config": cfg})
+
+
+def changes_destination(data):
+    return (session_config["api_key"] and not data.get("api_key") and
+            any(data.get(k) and data[k] != session_config[k] for k in ("provider", "api_base")))
 
 
 @app.route('/api/version')
 def api_version():
     """后端版本（Electron 壳用它校验没有打到旧版后端）"""
-    return jsonify({"success": True, "version": APP_VERSION})
+    response = jsonify({"success": True, "version": APP_VERSION})
+    response.headers["X-Wusiyu-Backend"] = os.environ.get("WUSIYU_BACKEND_ID", "")
+    return response
 
 
 @app.route('/api/sync-records', methods=['GET', 'PUT'])
@@ -1066,21 +1054,18 @@ def api_upload_book():
             "error": f"不支持 {ext} 格式，支持: {', '.join(SUPPORTED_FORMATS.values())}"
         }), 400
 
-    # 保存到 books 目录
-    import time
     os.makedirs(BOOKS_DIR, exist_ok=True)
-    save_path = os.path.join(BOOKS_DIR, safe_name)
-    real_books_dir = os.path.realpath(BOOKS_DIR)
-    if not os.path.realpath(save_path).startswith(real_books_dir + os.sep):
-        return jsonify({"success": False, "error": "不允许的路径"}), 403
-
-    # 如果已存在，加时间戳
-    if os.path.exists(save_path):
-        base, ext2 = os.path.splitext(safe_name)
-        safe_name = f"{base}_{int(time.time())}{ext2}"
-        save_path = os.path.join(BOOKS_DIR, safe_name)
-
-    file.save(save_path)
+    original_name = safe_name
+    while True:
+        safe_name = unique_book_filename(original_name, os.listdir(BOOKS_DIR))
+        safe_name, save_path = safe_book_path(safe_name)
+        try:
+            target = open(save_path, "xb")
+            break
+        except FileExistsError:
+            continue
+    with target:
+        file.save(target)
     if os.path.getsize(save_path) > MAX_BOOK_BYTES:
         try:
             os.remove(save_path)
@@ -1128,6 +1113,8 @@ def api_translate_word():
     config = load_config()
     result = translate_word(word, mode, config, context.strip())
 
+    if "messages" in result:
+        return jsonify({"success": True, "messages": result["messages"]})
     if "error" in result:
         return jsonify({"success": False, "error": result["error"]}), 500
 
@@ -1146,6 +1133,8 @@ def api_translate_sentence():
     config = load_config()
     result = translate_sentence(sentence, config)
 
+    if "messages" in result:
+        return jsonify({"success": True, "messages": result["messages"]})
     if "error" in result:
         return jsonify({"success": False, "error": result["error"]}), 500
 
@@ -1156,6 +1145,8 @@ def api_translate_sentence():
 def api_test_config():
     """测试 API 配置是否可用"""
     data = request.get_json(silent=True) or {}
+    if ELECTRON or changes_destination(data):
+        return jsonify({"success": False, "error": "请在设置中重新输入 API Key"}), 400
     api_key = data.get("api_key", "")
 
     if not api_key:
@@ -1194,7 +1185,7 @@ def start_flask():
 
 
 if __name__ == '__main__':
-    if os.environ.get('WUSIYU_ELECTRON') == '1':
+    if ELECTRON:
         start_flask()
         raise SystemExit(0)
 

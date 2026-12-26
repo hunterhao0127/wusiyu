@@ -44,12 +44,14 @@ function startFlask() {
       return;
     }
 
+    const backendId = require('node:crypto').randomUUID();
     flaskProcess = spawn(backend.cmd, backend.args, {
       cwd: flaskDir,
       stdio: ['ignore', 'pipe', 'pipe'],
       env: {
         ...process.env,
         WUSIYU_ELECTRON: '1',
+        WUSIYU_BACKEND_ID: backendId,
         WUSIYU_DATA_DIR: app.getPath('userData')
       }
     });
@@ -63,7 +65,9 @@ function startFlask() {
     let retries = 0;
     const check = () => {
       retries++;
-      http.get(`${SERVER_URL}/api/books`, (res) => {
+      http.get(`${SERVER_URL}/api/version`, (res) => {
+        res.resume();
+        if (res.headers['x-wusiyu-backend'] !== backendId) return reject(new Error('端口 5980 已被其他服务占用'));
         if (res.statusCode === 200) resolve();
         else if (retries < 80) setTimeout(check, 500);
         else reject(new Error('超时'));
@@ -152,6 +156,7 @@ function createWindow() {
     backgroundColor: '#fafaf9'
   });
 
+  mainWindow.webContents.on('will-navigate', event => event.preventDefault());
   mainWindow.loadURL(SERVER_URL);
   mainWindow.once('ready-to-show', () => mainWindow.show());
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -160,6 +165,12 @@ function createWindow() {
     return { action: 'deny' };
   });
   mainWindow.on('closed', () => { mainWindow = null; });
+}
+
+function initializeDesktop() {
+  const registerDesktopAI = require(app.isPackaged ? './desktop-ai.cjs' : '../shared/desktop-ai.cjs');
+  registerDesktopAI(() => mainWindow, SERVER_URL);
+  return startApplication();
 }
 
 async function startApplication() {
@@ -206,7 +217,7 @@ async function startApplication() {
   }
 }
 
-app.whenReady().then(startApplication);
+app.whenReady().then(initializeDesktop);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {

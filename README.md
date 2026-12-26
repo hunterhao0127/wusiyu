@@ -45,9 +45,9 @@ bash build-mac.sh
 
 - 手机 / 平板 / 电脑浏览器直接访问，**无需安装任何 App**
 - 支持 TXT · EPUB · PDF · DOCX · HTML 导入
-- 🔒 **隐私保障**：你的书籍、API Key、单词本、背单词记录**只存在你自己的浏览器里**（IndexedDB / localStorage），
+- 🔒 **本地存储**：书籍和学习记录保存在当前浏览器。
   - GitHub 只托管网页程序。点词时会将单词及所在句（长句取局部）发给所选 AI 服务，划句翻译时发送选中文字。
-  - API Key 由你的浏览器**直接发送给你选择的 AI 厂商**（DeepSeek / 千问 / OpenAI / Gemini / Claude / Kimi / 智谱 / 自定义），任何人（包括站长）都看不到
+  - 网页版把 API Key 明文存入 localStorage，同源脚本或能访问此浏览器的人可能读取。请勿在公共或共享设备保存。
   - 换浏览器或清除浏览器数据后需重新导入（纯前端设计，无账号体系）
 
 ---
@@ -76,7 +76,7 @@ bash build-mac.sh
 - 标记后阅读位置**不跳页**，保持进度
 - TXT 自动识别 UTF-8 / GBK / GB18030 / ANSI 编码，减少乱码
 - 支持按页码或段落跳转，阅读历史自动恢复
-- Mac 和网页版支持学习数据导出/导入（不包含 API Key 和书籍原文件）
+- 学习备份不含 API Key，ZIP 可选带上原书
 - Mac 和网页版可检测新版本并提醒更新
 
 ---
@@ -85,7 +85,7 @@ bash build-mac.sh
 
 | 平台 | 技术方案 | 形态 |
 |------|---------|------|
-| **Windows** | Flask + pywebview | 原生窗口（无浏览器、无控制台） |
+| **Windows** | Electron + Flask | 原生窗口 .exe 安装包 |
 | **macOS** | Flask + Electron | 原生窗口 .dmg 安装包 |
 
 > 🎯 设计宗旨：桌面端永远弹出**自己的原生窗口**（像微信一样），绝不打开浏览器。
@@ -98,8 +98,9 @@ bash build-mac.sh
 务思语项目/
 ├── 01-Windows版/         # Electron 原生窗口版（Windows）
 │   ├── main.js            # Electron 主进程
-│   ├── install_electron.py# 安装程序
-│   └── flask-app/         # 构建时生成的 Flask 后端（不提交）
+│   └── backend/           # 构建时生成的共享后端（不提交）
+├── web/                   # 静态页面、样式和 ES 模块
+├── shared/                # 共享核心、界面和桌面 AI 主进程模块
 └── 02-Mac版/              # macOS 版项目
 │   ├── main.js            # Electron 主进程
 │   ├── build-mac.sh       # 一键构建脚本
@@ -113,13 +114,11 @@ bash build-mac.sh
 ### Windows
 
 ```bash
-# 方式一：安装包（推荐）
-双击 installer/dist/务思语_Setup.exe
-
-# 方式二：源码运行
+# 从仓库根目录用源码运行
+py -3 -m pip install -r 02-Mac版/flask-app/requirements.txt
 cd 01-Windows版
-pip install flask requests ebooklib pymupdf python-docx pywebview
-python app.py
+npm ci
+npm start
 ```
 
 首次使用：⚙️ 设置 → 选择任一支持的 AI 服务商，填入 API Key → 保存并测试 → 开始阅读。
@@ -136,7 +135,7 @@ macOS 版使用 Electron 原生窗口和内置 Flask 后端，安装后不需要
 
 ## 🔑 API Key 说明
 
-务思语调用 AI 大模型进行翻译，支持 8 家供应商（全部 OpenAI 兼容接口）：
+务思语调用 AI 大模型进行翻译，支持七个预设和自定义 OpenAI 兼容服务，Claude 使用原生 Messages 接口：
 
 | 服务商 | 接口地址 | 默认模型 |
 |--------|---------|---------|
@@ -149,7 +148,9 @@ macOS 版使用 Electron 原生窗口和内置 Flask 后端，安装后不需要
 | 🟡 智谱 GLM | `open.bigmodel.cn/api/paas/v4` | `glm-4-flash` |
 | ✨ 自定义 | 任意 OpenAI 兼容接口 | 自定义 |
 
-Key 在 **⚙️ 设置** 中配置，保存在本地。
+在 **⚙️ 设置** 中配好 Key。当前源码的 macOS 和 Windows 版用 Electron safeStorage 加密本机配置，首次启动时会迁移旧版 config.json。若系统安全存储不可用，旧文件会原样保留，恢复后再启动即可重试。独立运行 Python WebView 时只在本次会话保留配置。切换服务地址时需要重新填 Key。
+
+导入书籍时，阅读器保留内嵌图片，默认隐藏远程图片以避免向外部站点发送阅读请求。Web 第三方依赖的版本和校验步骤见[静态依赖说明](web/lib/README.md)。
 
 ---
 
