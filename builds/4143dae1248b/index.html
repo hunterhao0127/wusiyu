@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="img-src data: blob:; frame-src 'none'; object-src 'none'; base-uri 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>务思语 - 英语沉浸阅读器（网页版）</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<div class="update-banner" id="updateBanner">
+  <span id="updateMessage">务思语已有新版本</span>
+  <button onclick="location.reload()">立即刷新</button>
+  <button onclick="document.getElementById('updateBanner').classList.remove('show')">稍后</button>
+</div>
+
+<!-- ═══ 顶部栏 ═══ -->
+<header class="topbar">
+  <div class="logo">务思<span>语</span></div>
+  <span class="book-title" id="bookTitle">请选择书籍</span>
+  <div class="spacer"></div>
+  <button class="btn" onclick="toggleSidebar()" title="书籍列表">📖 书籍</button>
+  <button class="btn" onclick="toggleSettings()" title="设置">⚙️</button>
+  <button class="btn" onclick="toggleWordbook()" title="单词本" style="margin-left:4px;">📕</button>
+</header>
+
+<!-- ═══ 侧栏 ═══ -->
+<div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
+<aside class="sidebar" id="sidebar">
+  <div class="sidebar-header">
+    <span>📚 我的书籍</span>
+    <button class="close-btn" onclick="toggleSidebar()">✕</button>
+  </div>
+  <div class="sidebar-section">
+    <h3>已导入</h3>
+    <ul class="book-list" id="bookList">
+      <li style="color:var(--text-secondary);font-size:13px;padding:12px;">加载中...</li>
+    </ul>
+    <div class="import-actions">
+      <button class="import-btn" onclick="document.getElementById('fileInput').click()">
+        <span>➕</span> 从电脑导入
+      </button>
+      <input type="file" id="fileInput" accept=".txt,.epub,.pdf,.docx,.html,.htm" multiple style="display:none" onchange="handleFileSelect(event)" />
+      <div class="import-hint">支持 TXT · EPUB · PDF · DOCX · HTML</div>
+    </div>
+  </div>
+  <div class="sidebar-section" style="flex:1;display:flex;flex-direction:column;overflow:hidden;border-bottom:none;">
+    <h3>章节</h3>
+    <ul class="chapter-list" id="chapterList">
+      <li style="color:var(--text-secondary);font-size:13px;padding:12px;">请先选择书籍</li>
+    </ul>
+  </div>
+</aside>
+
+<!-- ═══ 单词本面板 ═══ -->
+<div class="wb-panel" id="wbPanel">
+  <div class="wb-panel-header">
+    <h2>📕 单词本</h2>
+    <button class="close-btn" onclick="toggleWordbook()">✕</button>
+  </div>
+  <div class="wb-panel-tabs">
+    <button class="wb-tab active" onclick="switchWbTab('all',this)">全部 <span class="wb-count" id="wbCountAll">0</span></button>
+    <button class="wb-tab" onclick="switchWbTab('word',this)">单词 <span class="wb-count" id="wbCountWord">0</span></button>
+    <button class="wb-tab" onclick="switchWbTab('phrase',this)">词组 <span class="wb-count" id="wbCountPhrase">0</span></button>
+    <button class="wb-tab" onclick="switchWbTab('sentence',this)">句子 <span class="wb-count" id="wbCountSentence">0</span></button>
+  </div>
+  <div class="wb-list" id="wbList">
+    <div class="wb-empty">还没有标记任何内容<br>阅读时点击单词或选中句子加入</div>
+  </div>
+</div>
+<div class="settings-panel" id="settingsPanel">
+  <h2>
+    ⚙️ 设置
+    <button class="close-btn" onclick="toggleSettings()">✕</button>
+  </h2>
+
+  <div class="field" id="settingsUpdate">
+    <div class="settings-update-row">
+      <span id="settingsVersion"></span>
+      <button type="button" class="theme-btn" onclick="checkForUpdates(this)">检查更新</button>
+    </div>
+    <div id="settingsUpdateStatus" class="settings-update-status" role="status"></div>
+  </div>
+
+  <div class="field">
+    <label>API 服务商</label>
+    <select id="providerSelect" onchange="setProvider(this.value)" style="width:100%;padding:10px;border-radius:8px;border:2px solid var(--border);background:var(--card-bg);color:var(--text-primary);font-size:14px;margin-bottom:8px;cursor:pointer;">
+      <option value="deepseek">🟢 DeepSeek</option>
+      <option value="dashscope">🔵 千问 DashScope</option>
+      <option value="openai">⚪ OpenAI</option>
+      <option value="gemini">🔴 Google Gemini</option>
+      <option value="claude">🟠 Anthropic Claude</option>
+      <option value="moonshot">🟣 Kimi 月之暗面</option>
+      <option value="zhipu">🟡 智谱 GLM</option>
+      <option value="custom">✨ 自定义（任意 OpenAI 兼容）</option>
+    </select>
+    <div id="customApiFields" style="display:none;margin-bottom:8px;">
+      <label style="display:block;font-size:13px;color:var(--text-secondary);margin:6px 0 4px;">Base URL（OpenAI 兼容格式）</label>
+      <input type="text" id="customApiUrl" placeholder="https://api.example.com/v1/chat/completions" style="width:100%;padding:10px;border-radius:8px;border:2px solid var(--border);background:var(--card-bg);color:var(--text-primary);font-size:14px;box-sizing:border-box;" />
+      <label style="display:block;font-size:13px;color:var(--text-secondary);margin:6px 0 4px;">模型名</label>
+      <input type="text" id="customApiModel" placeholder="your-model-name" style="width:100%;padding:10px;border-radius:8px;border:2px solid var(--border);background:var(--card-bg);color:var(--text-primary);font-size:14px;box-sizing:border-box;" />
+    </div>
+    <label>API Key（按上方服务商填对应 key）</label>
+    <input type="password" id="apiKey" placeholder="请输入 API Key" autocomplete="off" aria-describedby="apiKeyRisk" />
+    <div id="apiKeyRisk" style="margin-top:6px;font-size:13px;line-height:1.55;color:var(--text);">
+      网页版会将 API Key 明文保存在此浏览器的 localStorage 中。同一网站的脚本和能访问此浏览器的人都可能读取它，请勿在公共或共享设备上保存。
+    </div>
+    <div style="margin-top:6px;font-size:13px;line-height:1.55;color:var(--text-secondary);">
+      🔒 书籍和学习记录保存在本机浏览器。点词时会将单词和所在句（长句取局部）发给所选 AI 服务，划句翻译时发送选中文字。
+    </div>
+    <div style="margin-top:6px;display:flex;gap:8px;">
+      <button class="btn-primary" onclick="saveApiKey()" style="flex:1;">保存并测试</button>
+    </div>
+    <div id="apiStatus" style="margin-top:6px;font-size:13px;color:var(--text-secondary);"></div>
+  </div>
+
+  <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+
+  <div class="field">
+    <label>主题</label>
+    <div class="theme-btns">
+      <button class="theme-btn active" data-theme="light" onclick="setTheme('light')">☀️ 白天</button>
+      <button class="theme-btn" data-theme="sepia" onclick="setTheme('sepia')">🟤 护眼</button>
+      <button class="theme-btn" data-theme="dark" onclick="setTheme('dark')">🌙 夜间</button>
+    </div>
+  </div>
+
+  <div class="field">
+    <label>字号</label>
+    <div class="range-row">
+      <span style="font-size:12px;">A</span>
+      <input type="range" id="fontSizeRange" min="14" max="28" value="18" step="1" oninput="setFontSize(this.value)" />
+      <span style="font-size:20px;">A</span>
+      <span class="range-value" id="fontSizeValue">18</span>
+    </div>
+  </div>
+
+  <div class="field">
+    <label>行距</label>
+    <div class="range-row">
+      <span>紧凑</span>
+      <input type="range" id="lineHeightRange" min="1.4" max="2.6" value="1.9" step="0.1" oninput="setLineHeight(this.value)" />
+      <span>宽松</span>
+      <span class="range-value" id="lineHeightValue">1.9</span>
+    </div>
+  </div>
+
+  <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+
+  <div class="field">
+    <label>标记下划线配色</label>
+    <div class="theme-btns" style="gap:6px;">
+      <button class="theme-btn wb-theme-btn active" data-wb-theme="classic" onclick="setWbTheme('classic')" style="flex:1;font-size:12px;">
+        <span style="display:block;font-size:16px;">🖍️</span>经典
+        <span style="display:block;font-size:10px;margin-top:2px;">
+          <span style="color:#E6A817;">━</span><span style="color:#2E8B57;">━</span><span style="color:#3B82F6;">━</span>
+        </span>
+      </button>
+      <button class="theme-btn wb-theme-btn" data-wb-theme="gentle" onclick="setWbTheme('gentle')" style="flex:1;font-size:12px;">
+        <span style="display:block;font-size:16px;">🎨</span>温和
+        <span style="display:block;font-size:10px;margin-top:2px;">
+          <span style="color:#F97316;">━</span><span style="color:#8B5CF6;">━</span><span style="color:#06B6D4;">━</span>
+        </span>
+      </button>
+      <button class="theme-btn wb-theme-btn" data-wb-theme="minimal" onclick="setWbTheme('minimal')" style="flex:1;font-size:12px;">
+        <span style="display:block;font-size:16px;">⚪</span>极简
+        <span style="display:block;font-size:10px;margin-top:2px;">
+          <span style="color:#EF4444;">━</span><span style="color:#3B82F6;">━</span><span style="color:#6B7280;">━</span>
+        </span>
+      </button>
+    </div>
+  </div>
+
+  <hr style="border:none;border-top:1px solid var(--border);margin:16px 0;" />
+
+  <div class="field">
+    <label>学习数据备份</label>
+    <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:400;cursor:pointer;">
+      <input type="checkbox" id="includeBooksInBackup" onchange="toggleBookBackupOptions()" />
+      同时包含书籍原文件
+    </label>
+    <div id="backupBookPicker" style="display:none;max-height:180px;overflow:auto;border:1px solid var(--border);border-radius:8px;padding:8px;margin-bottom:8px;"></div>
+    <div style="display:flex;gap:8px;">
+      <button class="btn-primary" onclick="exportLearningData()" style="flex:1;">导出备份</button>
+      <button class="btn" onclick="document.getElementById('backupFileInput').click()" style="flex:1;">导入备份</button>
+    </div>
+    <input type="file" id="backupFileInput" accept="application/json,.json,application/zip,.zip" style="display:none" onchange="importLearningData(event)" />
+    <div style="margin-top:6px;font-size:12px;line-height:1.5;color:var(--text-secondary);">默认只导出学习数据；勾选后可选择书籍并导出 ZIP。始终不包含 API Key。</div>
+  </div>
+</div>
+
+<!-- ═══ 主阅读区 ═══ -->
+<main class="main-area" id="mainArea">
+  <div class="reader-container" id="readerContainer">
+    <!-- 空状态 -->
+    <div class="empty-state" id="emptyState">
+      <div class="icon">📖</div>
+      <h2>欢迎使用务思语</h2>
+      <p style="color:var(--text-secondary);font-size:13px;margin-top:8px;">🔒 书籍和学习记录保存在本机浏览器。点词时会将单词和所在句（长句取局部）发给所选 AI 服务，划句翻译时发送选中文字。</p>
+      <p>点击「书籍」导入 TXT、EPUB、PDF、DOCX 或 HTML 文件。书籍和阅读进度保存在当前浏览器中。</p>
+      <button class="btn" onclick="toggleSidebar()">📚 选择书籍</button>
+    </div>
+    <!-- 阅读内容 -->
+    <div id="readingArea" style="display:none;">
+      <div id="paragraphs"></div>
+      <div class="nav-row">
+        <button id="prevBtn" onclick="prevPage()">← 上一页</button>
+        <div class="nav-center">
+          <span class="page-num" id="pageNum">— 1 —</span>
+          <span class="page-info" id="pageInfo"></span>
+        </div>
+        <button id="nextBtn" onclick="nextPage()">下一页 →</button>
+      </div>
+      <div class="jump-row">
+        <span class="jump-label">跳转</span>
+        <input type="number" class="jump-input" id="jumpInput" placeholder="页码" min="1" />
+        <select class="jump-mode" id="jumpMode">
+          <option value="page">页码</option>
+          <option value="para">段落</option>
+        </select>
+        <button class="jump-btn" onclick="jumpTo()">GO</button>
+      </div>
+    </div>
+  </div>
+</main>
+
+<!-- ═══ 翻译弹窗（单词） ═══ -->
+<div class="trans-popup" id="wordPopup">
+  <div class="popup-header">
+    <span class="popup-word" id="popupWord">word</span>
+    <button class="popup-close" onclick="closeWordPopup()">✕</button>
+  </div>
+  <div class="popup-body" id="popupBody">
+    <span class="loading">翻译中...</span>
+  </div>
+  <div class="popup-footer" id="popupFooter">
+    <button class="btn-detail" id="popupDetailBtn">查看详细释义</button>
+    <button onclick="closeWordPopup()">关闭</button>
+  </div>
+</div>
+
+<!-- ═══ 单词本条目详情 ═══ -->
+<div class="wb-detail-overlay" id="wbDetailOverlay" onclick="closeWbDetail()" style="display:none">
+  <div class="wb-detail-popup" onclick="event.stopPropagation()">
+    <div class="popup-header">
+      <span class="popup-word" id="wbDetailText">word</span>
+      <button class="popup-close" onclick="closeWbDetail()">✕</button>
+    </div>
+    <div class="wb-detail-body" id="wbDetailBody"></div>
+  </div>
+</div>
+
+<!-- ═══ 句子翻译按钮 ═══ -->
+<button class="sentence-btn" id="sentenceBtn" onclick="translateSelection()">📝 翻译句子</button>
+
+<!-- ═══ Toast 消息 ═══ -->
+<div class="toast" id="toast"></div>
+
+<!-- ═══ 拖拽上传覆盖层 ═══ -->
+<div class="drop-overlay" id="dropOverlay">
+  <div class="drop-content">
+    <div class="drop-icon">📥</div>
+    <div class="drop-text">释放鼠标导入书籍</div>
+    <div class="drop-formats">TXT · EPUB · PDF · DOCX · HTML</div>
+  </div>
+</div>
+
+<script src="lib/jszip.min.js"></script>
+<script src="lib/pdf.min.js"></script>
+<script src="lib/mammoth.min.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
