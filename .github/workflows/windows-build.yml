@@ -2,6 +2,8 @@ name: Windows build and smoke test
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches: [main]
   push:
     branches: [main]
 
@@ -31,7 +33,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
           cache: npm
           cache-dependency-path: 01-Windows版/package-lock.json
 
@@ -55,7 +57,13 @@ jobs:
         working-directory: 01-Windows版
         run: |
           npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node ../tests/web_epub.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node ../tests/desktop_restart.cjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run dist
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Verify installer and update metadata
         run: |

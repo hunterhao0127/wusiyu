@@ -63,6 +63,8 @@ function currentReaderSettings() {
 function scheduleReaderSettingsSave() {
   if (!sharedCore || !state.readerSettings) return;
   clearTimeout(readerSettingsTimer);
+  const saved = sharedCore.activeRecords(syncRecords, 'reading-settings')[0]?.payload;
+  if (sharedCore.sameReaderSettings(currentReaderSettings(), saved)) return;
   readerSettingsTimer = setTimeout(() => {
     const record = sharedCore.createReadingSettingsRecord(currentReaderSettings(), {
       now: Date.now(), deviceId: getDeviceId(),

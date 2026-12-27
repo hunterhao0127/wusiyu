@@ -36,6 +36,10 @@ bash build-mac.sh
 
 - [多端修改经验记录](docs/UPDATE_EXPERIENCE.md)
 - [Windows 端跟进修改建议](docs/WINDOWS_FOLLOWUP.md)
+- [当前跨设备交接](docs/HANDOFF.md)
+- [2026-12-27 安全复审与发布边界](docs/SECURITY_REVIEW_2026-12-27.md)
+
+当前源码构建需要 Python 3.11 和 Node.js 22.12 或以上。桌面运行时为 Electron 45，按锁文件执行 `npm ci` 安装；源码合入不代表官网或正式安装包已经发布。
 
 ---
 

@@ -134,7 +134,7 @@ function legacyBackupSnapshot(ai) {
     data: {
       wordbook: readStoredObject('wusiyu_wordbook'),
       history: readStoredObject('wusiyu_history'),
-      settings: {
+      settings: sharedCore.hasLegacyReaderSettings(localStorage) ? {
         theme: localStorage.getItem('wusiyu_theme') || 'light',
         fontSize: Number(localStorage.getItem('wusiyu_fontSize') || 18),
         lineHeight: Number(localStorage.getItem('wusiyu_lineHeight') || 1.9),
@@ -143,7 +143,7 @@ function legacyBackupSnapshot(ai) {
         twoColumn: localStorage.getItem('wusiyu_twoColumn') === 'true',
         pageMargin: Number(localStorage.getItem('wusiyu_pageMargin') || 20),
         paragraphSpacing: Number(localStorage.getItem('wusiyu_paragraphSpacing') || 6)
-      },
+      } : null,
       ai,
     }
   };

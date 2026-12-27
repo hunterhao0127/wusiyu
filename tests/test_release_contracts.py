@@ -76,6 +76,17 @@ class BackendContracts(unittest.TestCase):
         self.assertIn("务思语", response.get_data(as_text=True))
         response.close()
 
+    def test_local_service_rejects_foreign_hosts_and_cross_site_api_writes(self):
+        self.assertEqual(self.client.get('/api/books', base_url='http://foreign.example:5980').status_code, 400)
+        for origin in ('https://foreign.example', 'null'):
+            response = self.client.post('/api/upload', data={'file': (io.BytesIO(b'synthetic'), 'foreign.txt')}, headers={'Origin': origin})
+            self.assertEqual(response.status_code, 403)
+        self.assertEqual(list(Path(self.backend.BOOKS_DIR).glob('*')), [])
+        self.assertEqual(self.client.put('/api/sync-records', json={'records': []}, headers={'Sec-Fetch-Site': 'cross-site'}).status_code, 403)
+        self.assertEqual(self.client.get('/api/books', headers={'Origin': 'https://foreign.example'}).status_code, 403)
+        self.assertEqual(self.client.get('/api/books', headers={'Origin': 'http://localhost'}).status_code, 200)
+        self.assertEqual(self.client.get('/api/books').status_code, 200)
+
     def test_book_path_cannot_escape_books_directory(self):
         sibling = Path(self.tempdir.name) / "books-other"
         sibling.mkdir()
@@ -98,6 +109,28 @@ class BackendContracts(unittest.TestCase):
         self.assertFalse((Path(self.tempdir.name) / "config.json").exists())
         result = self.client.post("/api/translate/sentence", json={"sentence": "Hello."}).get_json()
         self.assertIn("Hello.", result["messages"][-1]["content"])
+
+    def test_desktop_identical_upload_reuses_book_and_preserves_progress(self):
+        def upload(content, filename="same.txt"):
+            response = self.client.post("/api/upload", data={"file": (io.BytesIO(content), filename)})
+            self.assertEqual(response.status_code, 200)
+            return response.get_json()["book"]
+
+        first = upload(b"first synthetic book")
+        second = upload(b"second synthetic book")
+        self.assertEqual(first["filename"], "same.txt")
+        self.assertEqual(second["filename"], "same (2).txt")
+        for book, position in ((first, 3), (second, 8)):
+            self.assertEqual(self.client.post("/api/reading-history/" + book["filename"], json={"paraIndex": position}).status_code, 200)
+        self.assertEqual(upload(b"second synthetic book"), second)
+        self.assertEqual(upload(b"first synthetic book", "renamed.txt"), first)
+        books = Path(self.backend.BOOKS_DIR)
+        self.assertEqual(len(list(books.glob("*.txt"))), 2)
+        self.assertEqual((books / first["filename"]).read_bytes(), b"first synthetic book")
+        self.assertEqual((books / second["filename"]).read_bytes(), b"second synthetic book")
+        for book, position in ((first, 3), (second, 8)):
+            saved = self.client.get("/api/reading-history/" + book["filename"]).get_json()
+            self.assertEqual(saved["history"]["paraIndex"], position)
 
     def test_upload_limit_returns_json(self):
         self.backend.app.config["MAX_CONTENT_LENGTH"] = 8
@@ -266,6 +299,9 @@ def web_source():
 
 
 class FrontendContracts(unittest.TestCase):
+    def test_web_pdf_keeps_the_upstream_eval_mitigation(self):
+        self.assertIn('isEvalSupported: false', web_source())
+
     def test_web_loads_modules_and_warns_about_local_key_storage(self):
         html = WEB_PATH.read_text(encoding="utf-8")
         self.assertIn('<script type="module" src="app.js"></script>', html)

@@ -157,6 +157,40 @@ async function checkSameNameBooks() {
   };
 }
 
+async function checkDocumentImports() {
+  async function upload(file, marker) {
+    const transfer = new DataTransfer(); transfer.items.add(file);
+    const input = document.querySelector('#fileInput'); input.files = transfer.files;
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+    for (let i = 0; i < 300; i++) {
+      if (document.querySelector('#paragraphs').textContent.includes(marker)) return true;
+      await new Promise(resolve => setTimeout(resolve, 25));
+    }
+    throw Error('Document import failed: ' + file.name + ': ' + document.querySelector('#toast').textContent);
+  }
+  const pdfText = 'Original synthetic PDF paragraph.';
+  const stream = `BT /F1 14 Tf 50 700 Td (${pdfText}) Tj ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>',
+    `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`,
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  let pdf = '%PDF-1.4\n'; const offsets = [0];
+  objects.forEach((object, i) => { offsets.push(pdf.length); pdf += `${i + 1} 0 obj\n${object}\nendobj\n`; });
+  const start = pdf.length;
+  pdf += `xref\n0 6\n0000000000 65535 f \n${offsets.slice(1).map(offset => String(offset).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${start}\n%%EOF`;
+  const pdfImported = await upload(new File([pdf], 'synthetic.pdf'), pdfText);
+  const docxText = 'Original synthetic DOCX paragraph.';
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>');
+  zip.file('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>');
+  zip.file('word/document.xml', `<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>${docxText}</w:t></w:r></w:p></w:body></w:document>`);
+  const docxImported = await upload(new File([await zip.generateAsync({ type: 'blob' })], 'synthetic.docx'), docxText);
+  return { pdfImported, docxImported };
+}
+
 app.whenReady().then(async () => {
   const win = new BrowserWindow({ show: false, webPreferences: { backgroundThrottling: false } });
   await win.loadFile(path.join(__dirname, '../web/index.html'));
@@ -170,6 +204,8 @@ app.whenReady().then(async () => {
     saved: ['same.txt', 'same (2).txt'], namesAfterRepeat: ['same (2).txt', 'same.txt'], separateProgress: true,
   });
   console.log('同名 TXT 独立保存和记录进度，单书导入自动打开，重复导入复用同一本');
+  assert.deepEqual(await win.webContents.executeJavaScript(`(${checkDocumentImports})()`), { pdfImported: true, docxImported: true });
+  console.log('Web PDF 与更新后的 DOCX 解析库真实导入通过');
   const settings = await win.webContents.executeJavaScript(`(${checkSettingsAndWordbook})()`);
   assert.deepEqual(settings, {
     calls: [['https://test.invalid/chat', 'Bearer test-only-key', 'error', true]],

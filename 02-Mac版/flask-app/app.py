@@ -16,7 +16,7 @@ import stat
 import tempfile
 import zipfile
 import requests
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 from flask import Flask, Response, request, jsonify, send_from_directory, stream_with_context
 
 # ─── PyInstaller 打包路径支持 ─────────────────────────
@@ -39,6 +39,17 @@ MAX_BOOK_BYTES = 100 * 1024 * 1024
 MAX_BACKUP_BYTES = 500 * 1024 * 1024
 MAX_BACKUP_BOOKS = 200
 app.config['MAX_CONTENT_LENGTH'] = MAX_BACKUP_BYTES + 25 * 1024 * 1024
+
+
+@app.before_request
+def protect_local_service():
+    # A loopback bind alone does not stop DNS rebinding or cross-site form posts.
+    if urlsplit(request.host_url).hostname not in {'127.0.0.1', 'localhost', '::1'}:
+        return jsonify({"success": False, "error": "仅允许访问本机阅读服务"}), 400
+    if request.path.startswith('/api/'):
+        origin = request.headers.get('Origin')
+        if (origin and origin != request.host_url.rstrip('/')) or request.headers.get('Sec-Fetch-Site') == 'cross-site':
+            return jsonify({"success": False, "error": "不允许跨站访问本机学习数据"}), 403
 
 # ─── 配置 ────────────────────────────────────────────────────
 # 书籍和配置存在用户数据目录；打包后 app bundle 资源目录可能不可写。
@@ -1056,6 +1067,7 @@ def api_upload_book():
 
     os.makedirs(BOOKS_DIR, exist_ok=True)
     original_name = safe_name
+    existing_names = os.listdir(BOOKS_DIR)
     while True:
         safe_name = unique_book_filename(original_name, os.listdir(BOOKS_DIR))
         safe_name, save_path = safe_book_path(safe_name)
@@ -1082,11 +1094,26 @@ def api_upload_book():
         return jsonify({"success": False, "error": friendly_parse_error(e, ext)}), 400
 
     size = os.path.getsize(save_path)
+    book_id = file_sha256(save_path)
+    # Reuse an identical original, including renamed same-name imports, just as Web does.
+    # Only inspect entries that existed before this upload to avoid concurrent uploads
+    # deleting each other's newly created files.
+    for existing_name in sorted(existing_names):
+        if os.path.splitext(existing_name)[1].lower() != ext:
+            continue
+        try:
+            _, existing_path = safe_book_path(existing_name)
+            if os.path.isfile(existing_path) and os.path.getsize(existing_path) == size and file_sha256(existing_path) == book_id:
+                os.remove(save_path)
+                safe_name = existing_name
+                break
+        except (OSError, ValueError):
+            continue
 
     return jsonify({
         "success": True,
         "book": {
-            "bookId": file_sha256(save_path),
+            "bookId": book_id,
             "name": os.path.splitext(safe_name)[0],
             "filename": safe_name,
             "ext": ext,

@@ -20,7 +20,7 @@ function getBackendCommand() {
   }
 
   const appPy = path.join(__dirname, '..', '02-Mac版', 'flask-app', 'app.py');
-  for (const cmd of ['py', 'python', 'python3']) {
+  for (const cmd of ['python', 'py', 'python3']) {
     try {
       execFileSync(cmd, cmd === 'py' ? ['-3', '--version'] : ['--version'], { stdio: 'ignore' });
       return { cmd, args: cmd === 'py' ? ['-3', appPy] : [appPy] };

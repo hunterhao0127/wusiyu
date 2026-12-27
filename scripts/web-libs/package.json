@@ -2,9 +2,8 @@
   "name": "wusiyu-web",
   "private": true,
   "devDependencies": {
-    "epubjs": "0.3.93",
     "jszip": "3.10.1",
-    "mammoth": "1.6.0",
+    "mammoth": "1.13.1",
     "pdfjs-dist": "3.11.174"
   }
 }

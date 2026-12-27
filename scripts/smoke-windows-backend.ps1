@@ -6,14 +6,19 @@
 $ErrorActionPreference = 'Stop'
 $packagePath = Join-Path $PSScriptRoot '../01-Windows版/package.json'
 $expectedVersion = (Get-Content -LiteralPath $packagePath -Raw -Encoding UTF8 | ConvertFrom-Json).version
+if (Get-NetTCPConnection -State Listen -LocalPort 5980 -ErrorAction SilentlyContinue) {
+    throw '5980 端口已被占用，未启动或结束任何已有进程。'
+}
 $tempRoot = if ($env:RUNNER_TEMP) { $env:RUNNER_TEMP } else { [IO.Path]::GetTempPath() }
-$dataDir = Join-Path $tempRoot 'wusiyu-smoke-data'
+$backendId = [Guid]::NewGuid().ToString()
+$dataDir = Join-Path $tempRoot "wusiyu-smoke-$backendId"
 $booksDir = Join-Path $dataDir 'books'
-$backupPath = Join-Path $tempRoot 'wusiyu-smoke-backup.zip'
+$backupPath = Join-Path $dataDir 'backup.zip'
 New-Item -ItemType Directory -Force -Path $booksDir | Out-Null
 [IO.File]::WriteAllText((Join-Path $booksDir 'sample.txt'), 'A shared Windows backend smoke test.', [Text.Encoding]::UTF8)
 
 $env:WUSIYU_ELECTRON = '1'
+$env:WUSIYU_BACKEND_ID = $backendId
 $env:WUSIYU_DATA_DIR = $dataDir
 $process = Start-Process -FilePath $BackendPath -WindowStyle Hidden -PassThru
 
@@ -21,7 +26,9 @@ try {
     $version = $null
     for ($attempt = 0; $attempt -lt 80; $attempt++) {
         try {
-            $version = Invoke-RestMethod -Uri 'http://127.0.0.1:5980/api/version' -TimeoutSec 2
+            $response = Invoke-WebRequest -Uri 'http://127.0.0.1:5980/api/version' -TimeoutSec 2 -UseBasicParsing
+            if ($response.Headers['X-Wusiyu-Backend'] -ne $backendId) { throw '响应不是本次启动的后端' }
+            $version = $response.Content | ConvertFrom-Json
             break
         } catch {
             Start-Sleep -Milliseconds 500
@@ -67,6 +74,7 @@ try {
     Write-Host 'Windows backend smoke test: OK'
 } finally {
     if ($process -and -not $process.HasExited) {
-        Stop-Process -Id $process.Id -Force
+        & taskkill.exe /PID $process.Id /T /F | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw '未能结束本次冒烟测试的后端进程树' }
     }
 }
