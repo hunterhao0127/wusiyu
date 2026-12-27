@@ -11,6 +11,15 @@ export const DEFAULT_READER_SETTINGS = Object.freeze({
   paragraphSpacing: 6,
 });
 
+export function hasLegacyReaderSettings(storage) {
+  return ['theme', 'fontSize', 'lineHeight', 'wbTheme', 'readingMode', 'twoColumn', 'pageMargin', 'paragraphSpacing']
+    .some(key => storage.getItem(`wusiyu_${key}`) !== null);
+}
+
+export function sameReaderSettings(left, right) {
+  return JSON.stringify(normalizeReaderSettings(left)) === JSON.stringify(normalizeReaderSettings(right));
+}
+
 function clamp(value, minimum, maximum, fallback) {
   const number = Number(value);
   return Number.isFinite(number) ? Math.min(maximum, Math.max(minimum, number)) : fallback;

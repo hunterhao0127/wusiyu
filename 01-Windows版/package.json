@@ -6,15 +6,17 @@
   "author": "wusiyu",
   "license": "MIT",
   "scripts": {
+    "postinstall": "install-electron",
     "start": "electron .",
     "pack": "electron-builder --dir",
     "build-backend": "powershell -NoProfile -ExecutionPolicy Bypass -File ../scripts/build-windows-backend.ps1",
     "dist": "electron-builder --win --x64 --publish never",
     "build-windows": "npm run build-backend && npm run dist"
   },
+  "engines": { "node": ">=22.12.0" },
   "devDependencies": {
-    "electron": "^33.0.0",
-    "electron-builder": "^25.0.0"
+    "electron": "45.8.2",
+    "electron-builder": "26.18.0"
   },
   "build": {
     "appId": "com.wusiyu.reader",
@@ -25,6 +27,7 @@
     "files": [
       "main.js",
       "preload.js",
+      { "from": "../shared", "filter": ["desktop-ai.cjs"] },
       "package.json"
     ],
     "extraResources": [
@@ -61,5 +64,11 @@
   },
   "dependencies": {
     "electron-updater": "6.8.12"
+  },
+  "overrides": {
+    "semver@>=7 <7.8.6": "7.8.6",
+    "js-yaml@^4": "4.3.2",
+    "tar@<8.0.2": "8.0.2",
+    "minimatch@>=7 <11.0.10": "11.0.10"
   }
 }

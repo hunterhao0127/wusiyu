@@ -3,5 +3,10 @@ requests>=2.28
 beautifulsoup4>=4.12
 ebooklib>=0.18
 lxml>=5.0
-pymupdf>=1.23
+pymupdf>=1.28,<2
 python-docx>=1.1
+# Minimum versions for the 2026-12 security review (including transitive dependencies).
+certifi>=2026.10.19
+soupsieve>=4.0.0
+urllib3>=2.8.0
+werkzeug>=3.1.9

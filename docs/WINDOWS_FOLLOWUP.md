@@ -1,3 +1,14 @@
+# Windows 密钥与升级验收 · 2026-12-26
+
+本次需要从对应分支重新构建后端和安装程序。下方历史版下载链接仅供回归对比。请在隔离的 Windows 测试账户里进行，保留旧版本和测试数据副本。
+
+1. 安装 Python、Node 与项目依赖。从仓库根执行 `py -3 -m pip install -r 02-Mac版/flask-app/requirements.txt pyinstaller` 和 `npm ci --prefix 01-Windows版`。
+2. 确认本机 5980 端口空闲。执行 `node tests/web_epub.cjs` 与 `node tests/desktop_restart.cjs`，后者应先打印 save OK，再打印 restart OK。只用临时目录和本机假服务。
+3. 运行 `npm run build-windows --prefix 01-Windows版`。检查新后端、app.asar 中的 desktop-ai.cjs 与 preload.js 均已打包。用上个版本创建假密钥配置和两本示例书，再用新安装包覆盖升级。
+4. 退出全部进程后重启。验证只显示“已配置”、查词和划句可用，原文件和 localStorage 中均无明文，ZIP 备份无密钥。导入其他服务地址的备份后验证不串用密钥。核对两本书的阅读位置、批注、词本。记录版本、步骤和结果，报告不要附个人配置、密钥或原书。
+
+---
+
 # 务思语 1.6.0 Windows 构建与真机验收（给 Windows Hermes）
 
 目标：在真实 Windows 电脑上验证已生成的 Windows x64 安装包，包括安装、升级、数据保留和核心功能。共享源码已经由 Mac/Web 验证，Windows 云端构建和后端真实启动冒烟测试已通过；Windows 真机只做平台验收，不重新实现业务逻辑。

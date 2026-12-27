@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /01-Windows版
+    schedule:
+      interval: monthly
+  - package-ecosystem: npm
+    directory: /02-Mac版
+    schedule:
+      interval: monthly
+  - package-ecosystem: npm
+    directory: /scripts/web-libs
+    schedule:
+      interval: monthly

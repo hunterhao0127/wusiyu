@@ -5,7 +5,7 @@ const vm = require('vm');
 
 const root = path.resolve(__dirname, '..');
 
-function loadDesktopMain(relativePath, platform) {
+function loadDesktopMain(relativePath, platform, unavailable = []) {
   const source = fs.readFileSync(path.join(root, relativePath), 'utf8');
   const app = {
     getPath: () => '/tmp',
@@ -24,7 +24,7 @@ function loadDesktopMain(relativePath, platform) {
   };
   const autoUpdater = { on: () => {} };
   const childProcess = {
-    execFileSync: () => {},
+    execFileSync: command => { if (unavailable.includes(command)) throw new Error('fixture: interpreter unavailable'); },
     execSync: () => {},
     spawn: () => { throw new Error('spawn must not run while loading helpers'); }
   };
@@ -69,9 +69,13 @@ for (const [relativePath, platform] of [
 
 const windows = loadDesktopMain('01-Windows版/main.js', 'win32');
 const devBackend = windows.getBackendCommand();
-assert.strictEqual(devBackend.cmd, 'py');
+assert.strictEqual(devBackend.cmd, 'python');
 assert.ok(devBackend.args.at(-1).endsWith(path.join('02-Mac版', 'flask-app', 'app.py')));
 assert.ok(windows.source.includes("'backend', 'wusiyu_backend.exe'"));
+const launcherFallback = loadDesktopMain('01-Windows版/main.js', 'win32', ['python']).getBackendCommand();
+assert.strictEqual(launcherFallback.cmd, 'py');
+assert.strictEqual(launcherFallback.args[0], '-3');
+assert.strictEqual(loadDesktopMain('01-Windows版/main.js', 'win32', ['python', 'py']).getBackendCommand().cmd, 'python3');
 
 (async () => {
   const handleCheck = windows.handlers['check-for-updates'];
