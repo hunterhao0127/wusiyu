@@ -4,6 +4,6 @@
   "devDependencies": {
     "jszip": "3.10.1",
     "mammoth": "1.13.1",
-    "pdfjs-dist": "3.11.174"
+    "pdfjs-dist": "6.5.438"
   }
 }
